@@ -70,6 +70,29 @@ SEVERITY = {'type': 'array', 'items': obj(['hpo_id', 'hpo_name', 'severity_class
     'hpo_id': STRING, 'hpo_name': STRING, 'severity_class': {'enum': ['mild', 'moderate', 'severe', 'profound']},
     'severity_score': {'type': 'number', 'minimum': 0},
 })}
+SOURCE_URLS = {'type': 'array', 'minItems': 1, 'items': {'type': 'string', 'pattern': '^https?://'}}
+CASE_SCOPE = {'enum': ['allele', 'patient_genotype', 'genotype_cohort']}
+IDENTITY_MAPPING = obj(['variantId', 'status', 'normalizedTranscript', 'normalizedHgvsC',
+                        'normalizationRationale', 'sourceUrls'], {
+    'variantId': STRING, 'status': {'enum': ['exact', 'unresolved']},
+    'normalizedTranscript': STRING, 'normalizedHgvsC': STRING,
+    'normalizationRationale': STRING, 'sourceUrls': SOURCE_URLS,
+})
+GENOTYPE = obj(['id', 'kind', 'phase', 'alleles'], {
+    'id': STRING, 'kind': STRING, 'phase': STRING,
+    'alleles': {'type': 'array', 'items': obj(['variantId', 'copyCount'], {
+        'variantId': {'type': ['string', 'null']}, 'copyCount': {'type': 'integer', 'minimum': 1},
+    })},
+})
+TREATMENT_OBSERVATION = obj(['id', 'patientCaseId', 'genotypeId', 'intervention', 'route', 'dose',
+                            'timeFrame', 'measuredEndpoint', 'outcome', 'comparator',
+                            'endpointResultRefs', 'sourceUrls', 'limits'], {
+    'outcome': {'enum': ['benefit', 'null', 'harm', 'mixed', 'surrogate', 'unknown', 'not_measured']},
+    'sourceUrls': SOURCE_URLS, 'limits': {'type': 'array', 'items': STRING},
+    'endpointResultRefs': {'type': 'array', 'items': obj(['assessmentId', 'resultId', 'relationship'], {
+        'relationship': {'enum': ['same_patient', 'genotype_selected_cohort', 'disease_context']},
+    })},
+})
 SCHEMAS = {
     'geneList.json': {'type': 'array', 'uniqueItems': True, 'items': STRING},
     'geneIdentifiers.json': {'type': 'object', 'propertyNames': {'pattern': '^[0-9]+$'}, 'additionalProperties': STRING},
@@ -94,12 +117,22 @@ SCHEMAS = {
         })},
     }),
     'variantFunctionalEvidence.json': obj(['schemaVersion', 'reviewedAt', 'scope', 'cases'], {
+        'schemaVersion': {'const': 3},
         'cases': {'type': 'array', 'items': obj(['id', 'gene', 'variantIds', 'variantLabel', 'variantClass',
             'diseaseId', 'phenotypes', 'evidence', 'limits', 'sourceUrls'], {
                 'variantIds': {'type': 'array', 'items': STRING},
                 'therapyId': {'type': ['string', 'null']},
                 'modalityId': {'type': ['string', 'null']},
                 'sourceUrls': {'type': 'array', 'minItems': 1, 'items': STRING},
+                'evidenceScope': CASE_SCOPE,
+                'genotype': GENOTYPE,
+                'identityEvidence': obj(['gene', 'diseaseId', 'status', 'sourceUrls',
+                                         'reportedSourceLocator', 'alleleMappings'], {
+                    'status': {'enum': ['exact', 'unresolved']}, 'sourceUrls': SOURCE_URLS,
+                    'alleleMappings': {'type': 'array', 'items': IDENTITY_MAPPING},
+                }),
+                'subject': obj(['id', 'sourceLabel']),
+                'treatmentObservations': {'type': 'array', 'items': TREATMENT_OBSERVATION},
                 'observedPhenotypes': {'type': 'array', 'items': obj(['hpoId', 'label', 'present', 'rationale', 'sourceUrls'], {
                     'present': {'type': 'boolean'}, 'sourceUrls': {'type': 'array', 'minItems': 1, 'items': STRING},
                 })},
@@ -107,6 +140,7 @@ SCHEMAS = {
                     'timeFrame', 'direction', 'claim', 'sourceUrls'], {
                     'direction': {'enum': ['supports', 'opposes', 'limits', 'unknown']},
                     'sourceUrls': {'type': 'array', 'minItems': 1, 'items': STRING},
+                    'evidenceScope': CASE_SCOPE,
                 })},
                 'mechanismEvidence': obj(['mechanism', 'sourceUrls', 'scope'], {
                     'mechanism': {'enum': ['loss_of_function', 'haploinsufficiency', 'gain_of_function',
@@ -171,12 +205,110 @@ PUBLIC_SCHEMAS = {
 }
 
 
+def allele_case_errors(case, variant_records, endpoint_records):
+    """Check declared patient/allele boundaries, without deciding source truth.
+
+    Transcript/cDNA expressions must be present in the frozen record. This is a
+    normalization check, not independent verification of a literature bridge.
+    Legacy cases without a v3 identity ledger retain their existing contract.
+    """
+    errors = []
+    if 'identityEvidence' not in case and 'genotype' not in case:
+        return errors
+
+    def check(condition, message):
+        if not condition:
+            errors.append(f'{case["id"]}: {message}')
+
+    identity = case.get('identityEvidence', {})
+    genotype = case.get('genotype', {})
+    check(case.get('evidenceScope') in ('allele', 'patient_genotype', 'genotype_cohort'),
+          'new case lacks explicit evidence scope')
+    check(identity.get('gene') == case['gene'] and identity.get('diseaseId') == case['diseaseId'],
+          'clinical identity gene/disease mismatch')
+    check(bool(genotype.get('id')) and bool(genotype.get('kind')) and bool(genotype.get('phase')),
+          'genotype identity or phase unrecorded')
+    alleles = genotype.get('alleles', [])
+    component_ids = [item['variantId'] for item in alleles if item.get('variantId')]
+    check(len(component_ids) == len(set(component_ids)), 'duplicate genotype component (use copyCount)')
+    check(set(component_ids) == set(case.get('variantIds', [])), 'case/genotype variant identities differ')
+    if case.get('evidenceScope') == 'patient_genotype':
+        subject = case.get('subject', {})
+        check(bool(subject.get('id')) and bool(subject.get('sourceLabel')), 'patient identity unrecorded')
+    mappings = identity.get('alleleMappings', [])
+    if identity.get('status') == 'exact':
+        mapping_ids = [item.get('variantId') for item in mappings]
+        check(bool(component_ids) and bool(mappings), 'exact identity has no nucleotide components')
+        check(len(mapping_ids) == len(set(mapping_ids)) and set(mapping_ids) == set(component_ids),
+              'exact identity does not resolve every genotype component')
+        check(all(item.get('status') == 'exact' for item in mappings), 'exact case contains unresolved mapping')
+        check(all(item.get('variantId') for item in alleles), 'exact genotype includes unresolved allele')
+    elif identity.get('status') == 'unresolved':
+        check(not component_ids and not case.get('variantIds'),
+              'unresolved literature identity asserts exact ClinVar components')
+        check(not case.get('mechanismEvidence') and not case.get('gates') and not case.get('modifiers'),
+              'unresolved identity supplies allele mechanism or requirement facts')
+    else:
+        check(False, 'identity review status absent')
+    for mapping in mappings:
+        if mapping.get('status') != 'exact':
+            continue
+        transcript, hgvs = mapping.get('normalizedTranscript', ''), mapping.get('normalizedHgvsC', '')
+        check(bool(re.fullmatch(r'(?:N[MR]_\d+|ENST\d+)\.\d+', transcript))
+              and hgvs.startswith('c.') and bool(re.search(r'\d', hgvs)),
+              'exact mapping lacks versioned nucleotide/transcript identity')
+        check(bool(mapping.get('normalizationRationale', '').strip())
+              and bool(mapping.get('sourceUrls')) and bool(identity.get('sourceUrls')),
+              'exact normalization bridge lacks explanation or source')
+        record = variant_records.get(mapping.get('variantId'))
+        check(record is not None, 'mapped variant absent from same-gene frozen records')
+        if record:
+            names = [record.get('title', '')] + [item.get('name', '') for item in record.get('alleles', [])]
+            check(any(name.startswith(transcript + '(') or name.startswith(transcript + ':') for name in names),
+                  'normalized transcript absent from frozen allele')
+            expressions = [re.search(r':(c\.[^\s]+)', name) for name in names]
+            check(any(match and match.group(1) == hgvs for match in expressions),
+                  'normalized nucleotide expression differs from frozen allele')
+    kind = genotype.get('kind')
+    if identity.get('status') == 'exact' and kind in ('homozygous', 'hemizygous', 'compound_heterozygous'):
+        expected = {'homozygous': (1, 2), 'hemizygous': (1, 1), 'compound_heterozygous': (2, 1)}[kind]
+        check(len(alleles) == expected[0] and all(item.get('copyCount') == expected[1] for item in alleles),
+              'genotype kind contradicts component copy counts')
+    for observation in case.get('functionalObservations', []):
+        check(observation.get('evidenceScope') in ('allele', 'patient_genotype', 'genotype_cohort'),
+              'functional assay lacks explicit allele/genotype scope')
+        if observation.get('evidenceScope') == 'allele':
+            check(observation.get('variantId') in component_ids, 'isolated assay allele not in genotype')
+    mechanism = case.get('mechanismEvidence')
+    if mechanism:
+        identifier = mechanism.get('scope', {}).get('variantId')
+        check(any(item.get('evidenceScope') == 'allele' and item.get('variantId') == identifier
+                  and item.get('observationScope', {}).get('variantId') == identifier
+                  and re.match(r'^isolated_allele(?:_|$)', item.get('observationScope', {}).get('unit', ''))
+                  for item in case.get('functionalObservations', [])),
+              'genotype assay promoted to isolated allele mechanism')
+    for observation in case.get('treatmentObservations', []):
+        check(observation.get('patientCaseId') == case['id'] and observation.get('genotypeId') == genotype.get('id'),
+              'treatment observation belongs to a different patient/genotype')
+        for ref in observation.get('endpointResultRefs', []):
+            assessment = endpoint_records.get(ref.get('assessmentId'), {})
+            result = next((item for item in assessment.get('endpointResults', [])
+                           if item.get('id') == ref.get('resultId')), None)
+            check(result is not None, 'treatment endpoint reference does not resolve within its assessment')
+            if result:
+                check(case['diseaseId'] in result.get('diseaseIds', []), 'treatment endpoint diagnosis differs from case')
+            check(ref.get('relationship') in ('same_patient', 'genotype_selected_cohort', 'disease_context'),
+                  'treatment relationship unrecorded')
+    return errors
+
+
 class Audit:
     def __init__(self):
         self.errors = []
         self.warnings = defaultdict(list)
         self.counts = Counter()
         self.variant_ids = defaultdict(set)
+        self.variant_records = defaultdict(dict)
         self.cell_hpo_ids = defaultdict(lambda: {'positiveHpoIds': set(), 'negativeHpoIds': set()})
         self.expected_cell_rows = defaultdict(list)
         self.actual_cell_rows = {}
@@ -487,6 +619,13 @@ class Audit:
         case_ids = [case['id'] for case in functional]
         self.check(len(set(case_ids)) == len(case_ids), 'Duplicate allele case IDs')
         for case in functional:
+            self.errors.extend(allele_case_errors(case, self.variant_records[case['gene']],
+                                                 {item['assessmentId']: item for item in endpoints.get('assessments', [])}))
+            if 'identityEvidence' in case:
+                self.counts['clinicalIdentityCases:' + case['identityEvidence']['status']] += 1
+                self.counts['scopedPatientCases' if case.get('evidenceScope') == 'patient_genotype' else 'scopedOtherCases'] += 1
+                self.counts['patientTreatmentObservations'] += len(case.get('treatmentObservations', []))
+                self.counts['explicitAbsentPatientObservations'] += sum(item['present'] is False for item in case.get('observedPhenotypes', []))
             if case.get('therapyId'):
                 self.check(case['therapyId'] in therapy_ids, f'{case["id"]}: unresolved therapyId')
             else:
@@ -518,7 +657,7 @@ class Audit:
                                and scope.get('variantId') in case['variantIds'] and scope.get('hpoId') in positive_hpos,
                                f'{case["id"]}: requirement/maturity fact lacks matching positive observed/endpoint scope')
                     self.check(bool(fact.get('sources')), f'{case["id"]}: unsourced gate/maturity fact')
-                    optional = ('constructId', 'populationId', 'species', 'route', 'cells', 'atlas', 'doseContext')
+                    optional = ('constructId', 'populationId', 'species', 'route', 'cells', 'atlas', 'doseContext', 'caseId', 'genotypeId')
                     self.check(any(all(scope.get(key) is None or scope[key] == scenario.get(key) for key in optional)
                                    for scenario in case.get('assessmentScenarios', [])),
                                f'{case["id"]}: gate/maturity facts cannot be selected in a matching experiment')
@@ -705,6 +844,10 @@ class Audit:
         self.counts['variantRows'] += len(variants)
         ids = {row['id'] for row in variants}
         self.variant_ids[gene].update(ids)
+        self.variant_records[gene].update({record['id']: {
+            'title': record.get('title', ''),
+            'alleles': [{'name': item.get('name', '')} for item in record.get('alleles', [])],
+        } for record in value['variants']})
         self.check(len(ids) == len(variants), f'{path.name}: duplicate variation IDs')
         self.check(metadata['retrievedCount'] == len(variants), f'{path.name}: variant count mismatch')
         if metadata['complete']:

@@ -1,6 +1,6 @@
 /** Route context is a navigation aid, never an assertion of a biological link. */
 const biologicalKeys = ['gene', 'hpo', 'disease', 'atlas', 'cell'];
-const viewKeys = ['search', 'therapy', 'candidate', 'variant', 'scenario', 'evidence', 'vclass', 'consequence', 'location', 'stars', 'readiness', 'mechanism', 'severity'];
+const viewKeys = ['search', 'therapy', 'result', 'candidate', 'variant', 'caseId', 'scenario', 'evidence', 'vclass', 'consequence', 'location', 'stars', 'readiness', 'mechanism', 'severity'];
 const atlasAliases = { DH: 'DescartesHuman', HCL: 'HumanCellLandscape' };
 const valueOf = value => value == null ? '' : String(value);
 const atlasValue = value => atlasAliases[value] || value || '';
@@ -28,12 +28,14 @@ export function updateEvidenceParams(previous, updates, { currentTab } = {}) {
   const next = new URLSearchParams(previous);
   const fromTab = currentTab || next.get('tab') || 'therapies';
   if (updates.tab && updates.tab !== fromTab) viewKeys.forEach(key => {
-    if (!['variant', 'scenario'].includes(key) || !carriesAllele(fromTab, updates.tab)) next.delete(key);
+    if (!['variant', 'caseId', 'scenario'].includes(key) || !carriesAllele(fromTab, updates.tab)) next.delete(key);
   });
   const changed = key => Object.hasOwn(updates, key) && valueOf(updates[key]) !== (next.get(key) || '');
-  if (changed('gene')) ['therapy', 'candidate', 'variant', 'scenario', 'vclass', 'consequence', 'location', 'stars'].forEach(key => next.delete(key));
-  if (changed('variant')) next.delete('scenario');
-  if (['hpo', 'disease', 'cell', 'atlas'].some(changed)) ['therapy', 'candidate'].forEach(key => next.delete(key));
+  if (changed('gene')) ['therapy', 'result', 'candidate', 'variant', 'caseId', 'scenario', 'vclass', 'consequence', 'location', 'stars'].forEach(key => next.delete(key));
+  if (changed('variant')) { next.delete('caseId'); next.delete('scenario'); }
+  if (changed('caseId') || changed('disease')) { next.delete('caseId'); next.delete('scenario'); }
+  if (changed('therapy')) next.delete('result');
+  if (['hpo', 'disease', 'cell', 'atlas'].some(changed)) ['therapy', 'result', 'candidate'].forEach(key => next.delete(key));
   Object.entries(updates).forEach(([key, value]) => setValue(next, key, key === 'atlas' && value ? atlasValue(value) : value));
   return next;
 }
@@ -48,6 +50,7 @@ export function buildEvidenceHref(updates = {}, currentSearch = '', { pathname, 
     context.set('variant', source.get('variant'));
     if (source.get('scenario')) context.set('scenario', source.get('scenario'));
   }
+  if (carriesAllele(fromTab, updates.tab) && source.get('caseId')) context.set('caseId', source.get('caseId'));
   const next = updateEvidenceParams(context, updates, { currentTab: fromTab });
   return `/evidence${next.size ? `?${next}` : ''}`;
 }

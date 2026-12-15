@@ -160,3 +160,67 @@ test('submitted condition links use explicit source identifiers without label-ba
   assert.deepEqual(conditionDiseaseIds(condition), ['OMIM:219700', 'MONDO:0009061', 'ORPHA:586']);
   assert.deepEqual(conditionDiseaseIds({ trait_name: 'Cystic fibrosis' }), []);
 });
+
+test('a published patient case carries only between variant and modality views, including unresolved cases and aliases', () => {
+  const original='gene=FOLR1&disease=OMIM:613068&variant=639442&caseId=older-sibling&scenario=older-sibling%3A%3Acontext';
+  for (const [pathname,tab] of [['/variants','modalities'],['/gene-therapy','variants']]) {
+    const next=paramsOf(buildEvidenceHref({tab},original,{pathname}));
+    assert.equal(next.get('caseId'),'older-sibling');
+    assert.equal(next.get('scenario'),'older-sibling::context');
+    assert.equal(next.get('variant'),'639442');
+  }
+  const unresolved=paramsOf(buildEvidenceHref({tab:'modalities'},'gene=ATP7A&caseId=unresolved-patient',{pathname:'/variants'}));
+  assert.equal(unresolved.get('caseId'),'unresolved-patient');
+  assert.equal(unresolved.has('variant'),false);
+  for (const tab of ['therapies','methods']) {
+    const next=updateEvidenceParams(`tab=variants&${original}`,{tab});
+    assert.equal(next.has('caseId'),false);
+    assert.equal(next.has('scenario'),false);
+  }
+  assert.equal(paramsOf(buildEvidenceHref({tab:'variants'},original,{pathname:'/approved-therapies'})).has('caseId'),false);
+});
+
+test('changing allele, diagnosis, gene or sibling clears the former case experiment while explicit case updates remain', () => {
+  const original='tab=modalities&gene=FOLR1&disease=OMIM:613068&variant=639442&caseId=older-sibling&scenario=older-sibling%3A%3Acontext';
+  for (const updates of [{gene:'ATP7A'},{variant:'16255'},{variant:null},{disease:'OMIM:other'},{caseId:null}]) {
+    const next=updateEvidenceParams(original,updates);
+    assert.equal(next.has('caseId'),false);
+    assert.equal(next.has('scenario'),false);
+  }
+  const sibling=updateEvidenceParams(original,{caseId:'younger-sibling'});
+  assert.equal(sibling.get('variant'),'639442');
+  assert.equal(sibling.get('caseId'),'younger-sibling');
+  assert.equal(sibling.has('scenario'),false);
+  assert.equal(updateEvidenceParams(original,{hpo:'HP:0001250'}).get('caseId'),'older-sibling');
+  const exact=updateEvidenceParams(original,{gene:'ATP7A',variant:null,disease:'OMIM:309400',caseId:'unresolved-patient'});
+  assert.equal(exact.get('caseId'),'unresolved-patient');
+  assert.equal(exact.has('variant'),false);
+});
+
+test('exact endpoint result navigation is explicit and clears on changed treatment or biological scope', () => {
+  const original='tab=therapies&gene=FOLR1&hpo=HP:0001250&disease=OMIM:613068&therapy=therapy1&result=result1';
+  for (const updates of [{gene:'ATP7A'},{hpo:'HP:0001263'},{disease:'OMIM:309400'},{therapy:'therapy2'},
+    {cell:'Other cell'},{atlas:'DescartesHuman'},{tab:'variants'}]) {
+    assert.equal(updateEvidenceParams(original,updates).has('result'),false);
+  }
+  const linked=paramsOf(buildEvidenceHref({tab:'therapies',gene:'ATP7A',disease:'OMIM:309400',hpo:null,
+    therapy:'therapy2',result:'result2'},'?tab=variants&gene=FOLR1&variant=639442&caseId=older-sibling'));
+  assert.equal(linked.get('result'),'result2');
+  assert.equal(linked.get('therapy'),'therapy2');
+  assert.equal(linked.has('caseId'),false);
+  assert.equal(linked.has('variant'),false);
+  assert.equal(paramsOf(buildEvidenceHref({tab:'therapies'},original)).has('result'),false,
+    'A generic treatment link must not imply an exact endpoint selection');
+});
+
+test('a patient source measurement link clears phenotype and atlas filters while retaining its explicit result', () => {
+  const result='leucovorin-folr1-cftd-late-sibling-nonresponse-result-1';
+  const original='tab=variants&gene=FOLR1&disease=OMIM:613068&hpo=HP:0001250&variant=639442&caseId=older-sibling&scenario=older-sibling%3A%3Acontext&cell=Adult_neuron&atlas=DescartesHuman';
+  const linked=paramsOf(buildEvidenceHref({tab:'therapies',therapy:'leucovorin-folr1-cftd',result,
+    gene:'FOLR1',disease:'OMIM:613068',hpo:null,cell:null,atlas:null},original,{pathname:'/evidence'}));
+  assert.equal(linked.get('result'),result);
+  assert.equal(linked.get('therapy'),'leucovorin-folr1-cftd');
+  assert.equal(linked.get('gene'),'FOLR1');
+  assert.equal(linked.get('disease'),'OMIM:613068');
+  for (const key of ['hpo','cell','atlas','variant','caseId','scenario']) assert.equal(linked.has(key),false,key);
+});

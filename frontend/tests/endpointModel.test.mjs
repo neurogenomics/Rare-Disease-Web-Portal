@@ -3,12 +3,49 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   endpointEvidenceCounts, getEndpointAssessment, getEndpointObservations, getEndpointResults, getUnmappedEndpointResults,
-  matchesTreatmentContext, matchesTreatmentDisease,
+  matchesTreatmentContext, matchesTreatmentDisease, resolveEndpointResult, getEndpointCaseLinks,
 } from '../src/lib/endpointModel.js';
 
 const data = JSON.parse(readFileSync(new URL('../src/data/evidence/endpointEvidence.json', import.meta.url)));
 const curated = JSON.parse(readFileSync(new URL('../src/data/evidence/curatedEvidence.json', import.meta.url)));
 const results = (id, hpo, disease) => getEndpointResults(data, id, hpo, disease);
+
+test('direct result navigation selects only an existing measurement in its assessment and scope', () => {
+  const assessment = 'leucovorin-folr1-cftd';
+  const identifier = `${assessment}-seizure-older-result-1`;
+  const selected = resolveEndpointResult(data, assessment, identifier, { disease: 'OMIM:613068' });
+  assert.equal(selected.status, 'available');
+  assert.equal(selected.result.hpoId, 'HP:0001250');
+  assert.equal(resolveEndpointResult(data, 'copper-histidinate-menkes', identifier).status, 'unavailable');
+  assert.equal(resolveEndpointResult(data, assessment, identifier, { disease: 'OMIM:309400' }).status, 'outside_context');
+  assert.equal(resolveEndpointResult(data, assessment, identifier, { hpo: 'HP:0001251' }).status, 'outside_context');
+  assert.equal(resolveEndpointResult(data, assessment, identifier, { cellHpoIds: [] }).status, 'outside_context');
+});
+
+test('direct unmapped result links do not inherit a phenotype or cell crosswalk', () => {
+  const assessment = 'leucovorin-folr1-cftd';
+  const identifier = `${assessment}-late-sibling-nonresponse-result-1`;
+  const selected = resolveEndpointResult(data, assessment, identifier);
+  assert.equal(selected.status, 'available');
+  assert.equal(selected.result.hpoId, null);
+  assert.equal(resolveEndpointResult(data, assessment, identifier, { hpo: 'HP:0001250' }).status, 'outside_context');
+  assert.equal(resolveEndpointResult(data, assessment, identifier, { cellHpoIds: ['HP:0001250'] }).status, 'outside_context');
+});
+
+test('reverse patient links require explicit same-patient or genotype-cohort result references', () => {
+  const cases = [{ id: 'patient1', genotype: { id: 'genotype1' }, treatmentObservations: [{
+    id: 'observation1', patientCaseId: 'patient1', genotypeId: 'genotype1',
+    endpointResultRefs: [{ assessmentId: 'therapy1', resultId: 'result1', relationship: 'same_patient' }],
+  }] }];
+  assert.equal(getEndpointCaseLinks(cases, 'therapy1', 'result1').length, 1);
+  assert.deepEqual(getEndpointCaseLinks(cases, 'other-therapy', 'result1'), []);
+  assert.deepEqual(getEndpointCaseLinks(cases, 'therapy1', 'other-result'), []);
+  cases[0].treatmentObservations[0].patientCaseId = 'sibling2';
+  assert.deepEqual(getEndpointCaseLinks(cases, 'therapy1', 'result1'), []);
+  cases[0].treatmentObservations[0].patientCaseId = 'patient1';
+  cases[0].treatmentObservations[0].endpointResultRefs[0].relationship = 'disease_context';
+  assert.deepEqual(getEndpointCaseLinks(cases, 'therapy1', 'result1'), []);
+});
 
 test('unmapped survival evidence stays discoverable by diagnosis without qualifying phenotype or cell filters', () => {
   const survival = { id: 'survival', hpoId: null, mapping: 'unmapped', diseaseIds: ['OMIM:309400'],

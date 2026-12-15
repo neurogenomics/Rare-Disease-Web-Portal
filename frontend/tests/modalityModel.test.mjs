@@ -816,7 +816,7 @@ test('selected-allele patient observations create separate sourced contexts with
   assert.equal(row.phenotypeEvidenceKind,'patient_observation');
   assert.deepEqual(row.sourceCaseIds,['allele-loss']);
   assert.deepEqual(row.phenotypeSources,[source]);
-  assert.match(row.associationKind,/not phenotype penetrance or sole causality/i);
+  assert.match(row.associationKind,/not per-allele phenotype causality, penetrance or treatment response/i);
   assert.equal(row.severity,'unknown');
   assert.equal(gateOf(row.evaluation,'mechanism').status,'supported');
   assert.ok(!buildCandidates(value).some(item => item.hpoId==='HP:0001250'));
@@ -875,4 +875,91 @@ test('existing HPO disease joins remain the primary row when an exact case obser
   assert.equal(rows.length,1);
   assert.equal(rows[0].sourceKind,'hpo_disease_join');
   assert.match(rows[0].associationKind,/variant-level phenotype attribution unestablished/i);
+  assert.deepEqual(rows[0].sourceCaseIds,['allele-loss']);
+  assert.deepEqual(rows[0].phenotypeSources,[source]);
+  assert.equal(rows[0].observationRefs[0].caseId,'allele-loss');
+});
+
+const genotypeCase = (overrides={}) => ({id:'patient1',gene:'GENE1',diseaseId:'OMIM:1',
+  evidenceScope:'patient_genotype',variantIds:['123','124'],
+  genotype:{id:'family1-genotype',kind:'compound_heterozygous',phase:'in_trans',
+    alleles:[{variantId:'123',copyCount:1},{variantId:'124',copyCount:1}]},
+  subject:{id:'patient1',sourceLabel:'Older sibling'},
+  identityEvidence:{gene:'GENE1',diseaseId:'OMIM:1',status:'exact',sourceUrls:[source],
+    alleleMappings:['123','124'].map(variantId => ({variantId,status:'exact',
+      normalizedTranscript:'NM_000001.3',normalizedHgvsC:variantId === '123' ? 'c.352C>T' : 'c.525C>A',
+      normalizationRationale:'Primary nucleotide report with reviewed transcript bridge.',sourceUrls:[source]}))},
+  observedPhenotypes:[{hpoId:'HP:0001263',label:'Global developmental delay',present:true,
+    mapping:'direct',sourceUrls:[source]}],...overrides});
+
+test('exact primary genotype identity discovers observations without assigning a mechanism to either component', () => {
+  const item=genotypeCase();
+  const value=alleleInputs({genePhenotypes:{genes:{}},variantFunctionalEvidence:{cases:[item]}});
+  for (const variantId of ['123','124']) {
+    const rows=buildCandidates({...value,variantId});
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].sourceKind,'curated_genotype_observation');
+    assert.equal(rows[0].observationRefs[0].genotypeId,'family1-genotype');
+    assert.equal(rows[0].observationRefs[0].evidenceScope,'patient_genotype');
+    assert.equal(rows[0].alleleEvidence.status,'unknown');
+    assert.equal(gateOf(rows[0].evaluation,'mechanism').status,'unknown');
+    assert.match(rows[0].associationKind,/not per-allele.*treatment response/i);
+  }
+  assert.deepEqual(buildCandidates({...value,variantId:'125'}),[],'An alternate nucleotide allele with the same protein label cannot match');
+  const partial={...item,identityEvidence:{...item.identityEvidence,alleleMappings:[item.identityEvidence.alleleMappings[0]]}};
+  assert.deepEqual(buildCandidates({...value,variantFunctionalEvidence:{cases:[partial]}}),[]);
+});
+
+test('same-genotype sibling observations retain absence and case provenance without merging clinical outcomes', () => {
+  const older=genotypeCase();
+  const younger=genotypeCase({id:'patient2',subject:{id:'patient2',sourceLabel:'Younger sibling'},
+    observedPhenotypes:[{...older.observedPhenotypes[0],present:false}]});
+  const value=alleleInputs({genePhenotypes:{genes:{GENE1:[{hpo_id:'HP:0001263',
+    hpo_name:'Global developmental delay',disease_id:'OMIM:1'}]}},variantFunctionalEvidence:{cases:[older,younger]}});
+  const row=buildCandidates(value)[0];
+  assert.equal(row.sourceKind,'hpo_disease_join');
+  assert.deepEqual(row.sourceCaseIds,['patient1','patient2']);
+  assert.deepEqual(row.observationRefs.map(ref=>[ref.subjectId,ref.present]),[['patient1',true],['patient2',false]]);
+  const selected=buildCandidates({...value,caseId:'patient2'})[0];
+  assert.deepEqual(selected.sourceCaseIds,['patient2']);
+  assert.equal(selected.observationRefs[0].present,false);
+  assert.deepEqual(buildCandidates({...value,genePhenotypes:{genes:{}},caseId:'patient2'}),[],
+    'An absent-only observation cannot create a positive phenotype candidate');
+  assert.deepEqual(buildCandidates({...value,genePhenotypes:{genes:{}},caseId:'unavailable'}),[]);
+});
+
+test('v3 mechanism resolution requires complete identity and a sourced isolated allele assay', () => {
+  const item=genotypeCase({mechanismEvidence:{mechanism:'loss_of_function',evidenceScope:'allele',
+    sourceUrls:[source],scope:alleleScope()},functionalObservations:[{evidenceScope:'allele',variantId:'123',
+      assay:'Mutant-versus-WT receptor binding',observationScope:{variantId:'123',unit:'isolated_allele_heterologous_expression'},sourceUrls:[source]}]});
+  assert.equal(resolve([item]).status,'supported');
+  for (const changes of [
+    {identityEvidence:{...item.identityEvidence,status:'unresolved'}},
+    {identityEvidence:{...item.identityEvidence,alleleMappings:[item.identityEvidence.alleleMappings[0]]}},
+    {mechanismEvidence:{...item.mechanismEvidence,evidenceScope:'patient_genotype'}},
+    {functionalObservations:[]},
+    {functionalObservations:[{...item.functionalObservations[0],evidenceScope:'patient_genotype'}]},
+    {functionalObservations:[{...item.functionalObservations[0],variantId:'124'}]},
+    {functionalObservations:[{...item.functionalObservations[0],observationScope:{variantId:'123',unit:'homozygous_genotype'}}]},
+    {functionalObservations:[{...item.functionalObservations[0],sourceUrls:[]}]},
+  ]) {
+    const evidence=resolve([{...item,...changes}]);
+    assert.equal(evidence.status,'unknown',JSON.stringify(changes));
+    assert.deepEqual(evidence.gates,{});
+  }
+});
+
+test('patient and genotype dimensions cannot silently transfer scoped requirements or maturity judgments', () => {
+  const selected={variantId:'123',caseId:'patient1',genotypeId:'family1-genotype'};
+  const ctx={...context(),gates:{spliceDefect:gateEvidence('aso-splice-correction',{
+    scope:gateScope('aso-splice-correction',selected)})},modifiers:{preclinical:{strength:'strong',
+    reason:'A measured source-scoped experiment.',sources:[source],scope:gateScope('aso-splice-correction',selected)}}};
+  const assess = changes => assessModality('aso-splice-correction',ctx,null,{...gateSelection(),...selected,...changes});
+  const modifiers = changes => assessPriorityModifiers(ctx,{...gateScope('aso-splice-correction'),...selected,...changes});
+  assert.equal(gateOf(assess({}),'spliceDefect').status,'supported');
+  assert.equal(modifiers({})[0].strength,'strong');
+  for (const changes of [{caseId:'patient2'},{genotypeId:'other-genotype'}, {caseId:undefined}, {genotypeId:undefined}]) {
+    assert.equal(gateOf(assess(changes),'spliceDefect').status,'unknown');
+    assert.equal(modifiers(changes)[0].strength,'unknown');
+  }
 });

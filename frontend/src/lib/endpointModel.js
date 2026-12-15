@@ -16,6 +16,27 @@ export function getUnmappedEndpointResults(data, assessmentId, diseaseId = null)
     (!diseaseId || (result.diseaseIds || []).includes(diseaseId)));
 }
 
+/** A result link selects an existing measurement; it never manufactures an HPO. */
+export function resolveEndpointResult(data, assessmentId, resultId, { disease, hpo, cellHpoIds = null } = {}) {
+  if (!resultId) return { status: 'none', result: null };
+  const result = getEndpointAssessment(data, assessmentId)?.endpointResults?.find(item => item.id === resultId);
+  if (!result) return { status: 'unavailable', result: null };
+  if ((disease && !result.diseaseIds?.includes(disease)) || (hpo && result.hpoId !== hpo) ||
+      (cellHpoIds !== null && !cellHpoIds.includes(result.hpoId))) {
+    return { status: 'outside_context', result: null };
+  }
+  return { status: 'available', result };
+}
+
+/** Reverse only explicit case/result references; shared genes or sources are insufficient. */
+export function getEndpointCaseLinks(cases, assessmentId, resultId) {
+  return (cases || []).flatMap(item => (item.treatmentObservations || []).filter(observation =>
+    observation.patientCaseId === item.id && observation.genotypeId === item.genotype?.id &&
+    observation.endpointResultRefs?.some(ref => ref.assessmentId === assessmentId && ref.resultId === resultId &&
+      ['same_patient', 'genotype_selected_cohort'].includes(ref.relationship)))
+    .map(observation => ({ case: item, observation })));
+}
+
 export function matchesTreatmentDisease(data, assessmentId, diseaseId, hpoId = null) {
   if (!diseaseId) return true;
   const record = getEndpointAssessment(data, assessmentId);

@@ -1,4 +1,5 @@
 /** Research compatibility is a conjunction of scoped gates, never a probability. */
+import { casePhenotypeObservations, matchPublishedCaseIdentity, mergeCaseObservationRefs } from './alleleCaseModel.js';
 const gate = (id, label, reason, hard = true) => ({ id, label, reason, hard });
 const common = [
   gate('delivery', 'Access to the functional compartment', 'Evidence must establish the relevant tissue, extracellular compartment or cell state, matching species, route, age and dose.'),
@@ -117,7 +118,7 @@ export function matchesMechanismFilter(context, filter) {
   const mechanism=context?.mechanism;
   return filter === 'unknown' ? mechanism == null || mechanism === '' || mechanism === 'unknown' : mechanism === filter;
 }
-const optionalScopeKeys = ['variantId','constructId','populationId','species','route','cells','atlas','doseContext'];
+const optionalScopeKeys = ['variantId','caseId','genotypeId','constructId','populationId','species','route','cells','atlas','doseContext'];
 const hasAlleleSelection = selection => selection.variantId != null && selection.variantId !== '';
 const scopeValueMatches = (key, declared, selected) => key === 'cells' && Array.isArray(declared)
   ? Array.isArray(selected) && declared.every(value => typeof value === 'string' && value) &&
@@ -170,6 +171,13 @@ export function resolveAlleleMechanism({gene,diseaseId,variantId,variantFunction
     const evidence = item?.mechanismEvidence;
     return typeof item?.id === 'string' && item.id && item.gene === gene && item.diseaseId === diseaseId &&
       Array.isArray(item.variantIds) && item.variantIds.includes(variantId) &&
+      (!item.identityEvidence || (evidence?.evidenceScope === 'allele' &&
+        matchPublishedCaseIdentity(item,{gene,diseaseId,variantId}).qualified &&
+        Array.isArray(item.functionalObservations) && item.functionalObservations.some(observation =>
+          observation.evidenceScope === 'allele' && observation.variantId === variantId &&
+          observation.observationScope?.variantId === variantId &&
+          /^isolated_allele(?:_|$)/.test(observation.observationScope?.unit || '') &&
+          typeof observation.assay === 'string' && observation.assay.trim() && validSources(observation.sourceUrls)))) &&
       mechanismClasses.has(evidence?.mechanism) && validSources(evidence.sourceUrls) &&
       ['gene','diseaseId','variantId'].every(key => evidence.scope?.[key] === scope[key]);
   });
@@ -325,35 +333,34 @@ export function assessModality(modalityId, context={}, reference=null, options={
 }
 
 export function buildCandidates({genePhenotypes, severity=[], predictions={}, atlasIndex=null, contexts=[], variantIndex={},
-  modalityId='aso-upregulation',variantId,variantFunctionalEvidence,constructId,populationId,species,route,cells,atlas,doseContext}) {
+  modalityId='aso-upregulation',variantId,caseId,genotypeId,variantFunctionalEvidence,constructId,populationId,species,route,cells,atlas,doseContext}) {
   const severityMap=new Map(severity.map(x=>[x.hpo_id,x]));
   const rows=[];
   const seen=new Set();
   const associationsByGene=new Map(Object.entries(genePhenotypes.genes || {}).map(([gene,items]) => [gene,[...items]]));
   const existingAssociations=new Set([...associationsByGene].flatMap(([gene,items]) =>
     items.map(item => [gene,item.hpo_id,item.disease_id].join('|'))));
+  const observationsByAssociation=new Map();
   if (hasAlleleSelection({variantId})) {
     // These are separate curator-reviewed observation/endpoint records. They
     // neither alter the frozen HPO export nor describe phenotype penetrance.
     for (const item of Array.isArray(variantFunctionalEvidence?.cases) ? variantFunctionalEvidence.cases : []) {
       if (!item || typeof item.gene !== 'string' || typeof item.diseaseId !== 'string') continue;
+      if (caseId && item.id !== caseId) continue;
       const evidence=resolveAlleleMechanism({gene:item.gene,diseaseId:item.diseaseId,variantId,variantFunctionalEvidence,contexts});
-      if (!evidence?.matchedCaseIds.includes(item.id)) continue;
-      const observations=[...(Array.isArray(item.phenotypes) ? item.phenotypes.map(phenotype =>
-        ({...phenotype,phenotypeEvidenceKind:'genotype_selected_endpoint'})) : []),
-      ...(Array.isArray(item.observedPhenotypes) ? item.observedPhenotypes.filter(phenotype => phenotype.present === true)
-        .map(phenotype => ({...phenotype,phenotypeEvidenceKind:'patient_observation'})) : [])];
+      const identity=matchPublishedCaseIdentity(item,{gene:item.gene,diseaseId:item.diseaseId,variantId,
+        legacyCaseIds:evidence?.matchedCaseIds || []});
+      if (!identity.qualified) continue;
+      const observations=casePhenotypeObservations(item);
       for (const phenotype of observations) {
-        const sources=phenotype.sourceUrls || item.sourceUrls;
+        const sources=phenotype.sourceUrls;
         const key=[item.gene,phenotype.hpoId,item.diseaseId].join('|');
-        if (existingAssociations.has(key) || !/^HP:\d{7}$/.test(phenotype.hpoId || '') ||
-            !['direct','proxy'].includes(phenotype.mapping) || phenotype.isPhenotypicAbnormality === false ||
-            typeof phenotype.label !== 'string' || !phenotype.label.trim() || /obsolete/i.test(phenotype.label) ||
-            !validSources(sources)) continue;
+        observationsByAssociation.set(key,mergeCaseObservationRefs(observationsByAssociation.get(key),[phenotype]));
+        if (existingAssociations.has(key) || phenotype.present !== true) continue;
         existingAssociations.add(key);
         if (!associationsByGene.has(item.gene)) associationsByGene.set(item.gene,[]);
         associationsByGene.get(item.gene).push({hpo_id:phenotype.hpoId,hpo_name:phenotype.label,disease_id:item.diseaseId,
-          sourceKind:'curated_allele_observation',phenotypeEvidenceKind:phenotype.phenotypeEvidenceKind,
+          sourceKind:item.identityEvidence ? 'curated_genotype_observation' : 'curated_allele_observation',phenotypeEvidenceKind:phenotype.phenotypeEvidenceKind,
           phenotypeSources:sources,sourceCaseIds:[item.id]});
       }
     }
@@ -382,18 +389,20 @@ export function buildCandidates({genePhenotypes, severity=[], predictions={}, at
           modifiers:mergeFacts(...matches.map(match => match.modifiers),alleleEvidence.modifiers)};
       }
       const evaluation=assessModality(modalityId,context||{},variantIndex.genes?.[gene]?.reference,
-        {diseaseId:a.disease_id,hpoId:a.hpo_id,variantId,constructId,populationId,species,route,cells,atlas,doseContext});
+        {diseaseId:a.disease_id,hpoId:a.hpo_id,variantId,caseId,genotypeId,constructId,populationId,species,route,cells,atlas,doseContext});
       const s=severityMap.get(a.hpo_id);
+      const observationRefs=observationsByAssociation.get(key) || [];
       rows.push({id:key,gene,hpoId:a.hpo_id,phenotype:a.hpo_name,diseaseId:a.disease_id,
         disease:context?.disease||a.disease_id,context:context||null,alleleEvidence,
         severity:s?.severity_class||'unknown',severityScore:s?.severity_score??null,
         severityProvenance:'Legacy machine-annotated HPO severity; unvalidated and not a treatment-priority probability.',
         predictedCells: Object.values(atlasIndex?.phenotypes?.[a.hpo_id]?.atlases || {}).map(atlas=>atlas.top).filter(Boolean),
         predictedCell:atlasIndex ? Object.values(atlasIndex.phenotypes?.[a.hpo_id]?.atlases || {}).map(atlas=>atlas.top?.cell).filter(Boolean).join(' / ') || null : predictions[a.hpo_id]?.top_cell_type||null,
-        sourceKind:a.sourceKind || 'hpo_disease_join',phenotypeSources:a.phenotypeSources || [],
-        sourceCaseIds:a.sourceCaseIds || [],phenotypeEvidenceKind:a.phenotypeEvidenceKind || null,
-        associationKind:a.sourceKind === 'curated_allele_observation'
-          ? 'Reviewed allele-selected patient observation / genotype-selected endpoint; not phenotype penetrance or sole causality.'
+        sourceKind:a.sourceKind || 'hpo_disease_join',phenotypeSources:[...new Set([...(a.phenotypeSources || []),...observationRefs.flatMap(ref=>ref.sourceUrls)])],
+        sourceCaseIds:[...new Set([...(a.sourceCaseIds || []),...observationRefs.map(ref=>ref.caseId)])],
+        observationRefs,phenotypeEvidenceKind:a.phenotypeEvidenceKind || null,
+        associationKind:['curated_allele_observation','curated_genotype_observation'].includes(a.sourceKind)
+          ? 'Reviewed observation in a genotype containing the selected allele; not per-allele phenotype causality, penetrance or treatment response.'
           : 'Disease-context phenotype–gene co-association; variant-level phenotype attribution unestablished.',
         evaluation});
     }

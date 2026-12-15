@@ -1,7 +1,8 @@
 /* eslint-disable react/prop-types */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { downloadData } from '../../lib/evidenceModel';
-import { endpointOutcomeLabel, getEndpointAssessment, getEndpointObservations, getEndpointResults, getUnmappedEndpointResults, matchesTreatmentContext } from '../../lib/endpointModel';
+import { endpointOutcomeLabel, getEndpointAssessment, getEndpointCaseLinks, getEndpointObservations, getEndpointResults, getUnmappedEndpointResults, matchesTreatmentContext, resolveEndpointResult } from '../../lib/endpointModel';
+import variantFunctionalEvidence from '../../data/evidence/variantFunctionalEvidence.json';
 import { EmptyState, EntityLink, ExplorerLink, SectionLabel, SourceLinks, StatusBadge } from './EvidenceCommon';
 import { geneTokens } from './evidenceUtils';
 import AtlasAssociations from './AtlasAssociations';
@@ -36,8 +37,9 @@ function CellEvidence({ assessment, phenotype, predictions, atlasIndex, endpoint
   </section>;
 }
 
-function EndpointResult({ result, onTrial, sources }) {
-  return <article className="ev-trial-card">
+function EndpointResult({ result, onTrial, sources, assessmentId, selectedResultId }) {
+  const caseLinks = getEndpointCaseLinks(variantFunctionalEvidence.cases, assessmentId, result.id);
+  return <article id={`ev-result-${result.id}`} tabIndex={-1} className={`ev-trial-card ${selectedResultId === result.id ? 'ev-mapping-card is-selected' : ''}`}>
     <div className="ev-inline-heading"><h4>{result.endpoint}</h4><StatusBadge status={result.outcome}>{endpointOutcomeLabel[result.outcome] || 'Outcome not established in this scope'}</StatusBadge></div>
     <p className="ev-note"><StatusBadge status={result.mapping}>{result.mapping === 'unmapped' ? 'No phenotype crosswalk' : `${result.mapping} crosswalk`}</StatusBadge>{' '}{result.label}{result.hpoId && <span className="ev-mono"> · {result.hpoId}</span>}</p>
     {result.scopeReview === 'single_mapped_endpoint' && <p className="ev-notice"><strong>Detailed scope review pending.</strong> This result carries forward the existing adjudication for the treatment’s sole mapped phenotype. Missing population, time and analysis details stay unknown; this is not a new endpoint or subgroup reanalysis.</p>}
@@ -49,6 +51,7 @@ function EndpointResult({ result, onTrial, sources }) {
     ].map(([label, value]) => <div key={label}><span className="ev-field-label">{label}</span>{value}</div>)}</div>
     <p className="ev-note"><strong>Analysis boundary:</strong> {result.analysis}</p>
     <SourceLinks ids={result.sourceIds} sources={sources} />
+    {caseLinks.map(({ case: item, observation }) => <div className="ev-action-row" key={`${item.id}-${observation.id}`}><EntityLink tab="variants" gene={item.gene} disease={item.diseaseId} variant={item.variantIds?.[0] || null} caseId={item.id} hpo={result.hpoId} cell={null} atlas={null}>Inspect {item.subject?.sourceLabel || 'published genotype'} →</EntityLink><p className="ev-note">Explicit source-case link. Selecting a component of this genotype does not assign its treatment response to that allele alone.</p></div>)}
     <ul className="ev-limitations">{result.limits.map(limit => <li key={limit}>{limit}</li>)}</ul>
     <div className="ev-action-row">{result.trialRefs.filter(trial => trial.nctId).map(trial => <button key={trial.nctId} className="ev-button ev-button--quiet" onClick={() => onTrial(trial.nctId)}>Inspect registry results · {trial.nctId} →</button>)}</div>
   </article>;
@@ -78,10 +81,24 @@ export default function TherapiesPanel({ rows, curated, endpointEvidence, predic
   const requirementsGene = assessment?.diseaseGenes?.[0];
   const phenotypes = assessment?.phenotypes || [];
   const scopedPhenotypes = phenotypes.filter(p => (!filters.disease || getEndpointResults(endpointEvidence, assessment?.id, p.hpoId, filters.disease).length) && (cellHpoIds === null || cellHpoIds.includes(p.hpoId)));
-  const activePhenotype = scopedPhenotypes.find((p) => p.hpoId === filters.hpo) || scopedPhenotypes[0];
+  const resultSelection = resolveEndpointResult(endpointEvidence, assessment?.id, filters.result, {
+    disease: filters.disease, hpo: filters.hpo, cellHpoIds,
+  });
+  const activePhenotype = resultSelection.status === 'available'
+    ? scopedPhenotypes.find(p => p.hpoId === resultSelection.result.hpoId)
+    : scopedPhenotypes.find((p) => p.hpoId === filters.hpo) || scopedPhenotypes[0];
   const endpointRecord = getEndpointAssessment(endpointEvidence, assessment?.id);
   const endpointResults = getEndpointResults(endpointEvidence, assessment?.id, activePhenotype?.hpoId, filters.disease);
   const unmappedResults = getUnmappedEndpointResults(endpointEvidence, assessment?.id, filters.disease);
+  useEffect(() => {
+    if (resultSelection.status !== 'available') return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(`ev-result-${filters.result}`);
+      target?.scrollIntoView({ block: 'start' });
+      target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [filters.result, assessment?.id, resultSelection.status]);
   return <div className="ev-record-layout">
     <aside className="ev-record-sidebar" aria-label="Therapy catalogue"><div className="ev-sidebar-heading"><div><span className="ev-eyebrow">Evidence catalogue</span><h2>{matches.length} therapies</h2></div><select aria-label="Whole-treatment mechanism filter" value={filters.evidence || ''} onChange={(event) => updateFilters({ evidence: event.target.value, therapy: null })}><option value="">All whole-treatment mechanisms</option><option value="supports">Supports mechanism</option><option value="indirect">Indirect</option><option value="mixed">Mixed</option><option value="unresolved">Unresolved</option><option value="unreviewed">Review pending</option></select></div>
       {filters.disease && <p className="ev-note">Exact diagnosis filter: {filters.disease}. Only manually reviewed endpoint-population crosswalks qualify. Unmapped records remain unknown.</p>}
@@ -94,8 +111,8 @@ export default function TherapiesPanel({ rows, curated, endpointEvidence, predic
       {!assessment ? <HistoricalRecord row={selected} onTrial={onTrial} updateFilters={updateFilters} /> : <>
         <details className="ev-outcome"><summary>Whole-treatment mechanism background · {assessment.conclusion.status}</summary><div className="ev-outcome-body"><p>{assessment.conclusion.summary}</p><p className="ev-note">This assessment-wide conclusion is not the outcome of the selected endpoint or population and does not validate an atlas prediction. Endpoint results below are scoped separately.</p></div></details>
         <section id="ev-endpoints" className="ev-section"><SectionLabel number="01">Phenotype endpoint</SectionLabel><h3>What was actually measured?</h3><div className="ev-endpoint-list">{phenotypes.map((phenotype, i) => <article key={`${phenotype.hpoId}-${i}`} className={`ev-mapping-card ${activePhenotype === phenotype ? 'is-selected' : ''}`}><div className="ev-inline-heading"><button className="ev-text-button" aria-pressed={activePhenotype === phenotype} onClick={() => updateFilters({ hpo: phenotype.hpoId, therapy: selected.id })}>{phenotype.label} <span className="ev-mono">{phenotype.hpoId}</span></button><StatusBadge status={phenotype.mapping}>{phenotype.mapping} crosswalk</StatusBadge></div><p><strong>Measured endpoint:</strong> {phenotype.endpoint}</p><p className="ev-note">{phenotype.rationale}</p><SourceLinks ids={phenotype.sourceIds} sources={sources} /><div className="ev-action-row">{requirementsGene && <EntityLink tab="modalities" gene={requirementsGene} hpo={phenotype.hpoId}>Explore therapeutic requirements →</EntityLink>}<ExplorerLink className="ev-small-link" kind="phenotype" selection={phenotype.hpoId}>Phenotype explorer →</ExplorerLink></div></article>)}</div>{!phenotypes.length && <p className="ev-note">No reviewed phenotype crosswalk is available.</p>}</section>
-        <section id="ev-clinical" className="ev-section"><SectionLabel number="02">Clinical outcome</SectionLabel><h3>What happened to the selected endpoint?</h3><p className="ev-note"><strong>{activePhenotype?.label || 'No applicable endpoint'} {activePhenotype?.hpoId}</strong>. Results below retain their own trial, population, comparator, time and analysis. Benefit in another organ or indication is not inherited.</p>{endpointResults.map(result => <EndpointResult key={result.id} result={result} onTrial={onTrial} sources={sources} />)}{!endpointResults.length && <p className="ev-notice">No endpoint-specific result has been reviewed in this scope. An assessment-wide trial badge cannot substitute for this missing join.</p>}
-          {unmappedResults.length > 0 && <div className="ev-unmapped-results"><h4>Study outcomes without a phenotype crosswalk</h4><p className="ev-notice">These measured outcomes have no reviewed mapping to an eligible HPO phenotype. They cannot supply a result for the selected phenotype or qualify a cell-association filter. Their clinical evidence remains inspectable separately.</p>{unmappedResults.map(result => <EndpointResult key={result.id} result={result} onTrial={onTrial} sources={sources} />)}</div>}
+        <section id="ev-clinical" className="ev-section"><SectionLabel number="02">Clinical outcome</SectionLabel>{filters.result && resultSelection.status !== 'available' && <p className="ev-notice" role="status">{resultSelection.status === 'outside_context' ? 'The requested measurement is outside the selected diagnosis, phenotype or cell scope.' : 'The requested measurement is unavailable in this treatment record.'} <button className="ev-text-button" onClick={() => updateFilters({ result: null })}>Clear the measurement selection</button></p>}<h3>What happened to the selected endpoint?</h3><p className="ev-note"><strong>{activePhenotype?.label || 'No applicable endpoint'} {activePhenotype?.hpoId}</strong>. Results below retain their own trial, population, comparator, time and analysis. Benefit in another organ or indication is not inherited.</p>{endpointResults.map(result => <EndpointResult key={result.id} result={result} onTrial={onTrial} sources={sources} assessmentId={assessment.id} selectedResultId={resultSelection.status === 'available' ? filters.result : null} />)}{!endpointResults.length && <p className="ev-notice">No endpoint-specific result has been reviewed in this scope. An assessment-wide trial badge cannot substitute for this missing join.</p>}
+          {unmappedResults.length > 0 && <div className="ev-unmapped-results"><h4>Study outcomes without a phenotype crosswalk</h4><p className="ev-notice">These measured outcomes have no reviewed mapping to an eligible HPO phenotype. They cannot supply a result for the selected phenotype or qualify a cell-association filter. Their clinical evidence remains inspectable separately.</p>{unmappedResults.map(result => <EndpointResult key={result.id} result={result} onTrial={onTrial} sources={sources} assessmentId={assessment.id} selectedResultId={resultSelection.status === 'available' ? filters.result : null} />)}</div>}
           <details className="ev-outcome"><summary>All whole-trial summaries · includes other endpoints and populations</summary><div className="ev-outcome-body">{(assessment.trials || []).map((trial, i) => <article className="ev-trial-card" key={`${trial.nctId}-${i}`}><div className="ev-inline-heading"><h4>{trial.name || trial.nctId}</h4><StatusBadge status={trial.outcome}>{clinicalLabel[trial.outcome] || 'Outcome unestablished'}</StatusBadge></div><p>{trial.summary}</p><SourceLinks ids={trial.sourceIds} sources={sources} />{trial.nctId && <button className="ev-button ev-button--quiet" onClick={() => onTrial(trial.nctId)}>Inspect numerical results · {trial.nctId} →</button>}</article>)}</div></details>
           {assessment.regulatory && <details className="ev-outcome"><summary>Regulatory context, jurisdiction and date</summary><div className="ev-outcome-body"><p>{assessment.regulatory.status}</p><p className="ev-note">{assessment.regulatory.jurisdiction} · status as described by sources on {assessment.regulatory.asOf || curated.reviewedAt}</p><SourceLinks ids={assessment.regulatory.sourceIds} sources={sources} /></div></details>}
         </section>
