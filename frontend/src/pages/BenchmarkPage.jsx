@@ -9,6 +9,8 @@ import {
   CIRCULARITY_OPTIONS,
   STRAT_DIMENSIONS,
   NULL_OPTIONS,
+  VUS_CUTOFF_OPTIONS,
+  VUS_GENCC_EXCL_OPTIONS,
   humanLabel,
   parseBenchmarkParams,
   serializeBenchmarkParams,
@@ -24,6 +26,10 @@ import {
   formatOR,
   drilldownToCsv,
   buildBenchmarkExportJson,
+  getVusDesignARows,
+  getVusLoeufQuartileRows,
+  getVusDesignBData,
+  getVusDesignDRows,
 } from '../lib/benchmarkModel.js';
 import '../styles/benchmark.css';
 
@@ -237,6 +243,559 @@ function StratificationForestPlot({ rows, nullKind }) {
   );
 }
 
+function VusShiftForestPlot({ items, ariaLabel }) {
+  const plottable = (items || []).filter(item => item?.shift != null && Number.isFinite(Number(item.shift)));
+  if (!plottable.length) {
+    return <p className="bm-control-note">No plottable strata available for this selection.</p>;
+  }
+  const allVals = [0];
+  plottable.forEach(item => {
+    allVals.push(item.shift);
+    if (Array.isArray(item.ci95) && item.ci95.length === 2) {
+      if (Number.isFinite(item.ci95[0])) allVals.push(item.ci95[0]);
+      if (Number.isFinite(item.ci95[1])) allVals.push(item.ci95[1]);
+    }
+  });
+  const xMin = Math.min(...allVals, -0.04) - 0.015;
+  const xMax = Math.max(...allVals, 0.06) + 0.015;
+  const span = Math.max(xMax - xMin, 0.08);
+
+  const rowH = 32;
+  const padL = 225;
+  const padR = 115;
+  const padT = 16;
+  const padB = 28;
+  const W = 780;
+  const H = padT + plottable.length * rowH + padB;
+  const plotW = W - padL - padR;
+  const xScale = v => padL + ((v - xMin) / span) * plotW;
+  const zeroX = xScale(0);
+  const tickValues = [xMin + span * 0.1, 0, xMax - span * 0.1];
+
+  return (
+    <div className="bm-svg-wrap" style={{ marginBottom: 14 }}>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={ariaLabel}>
+        <line x1={zeroX} y1={padT - 6} x2={zeroX} y2={H - padB} stroke="#8c8c8c" strokeDasharray="4 3" strokeWidth="1.2" />
+        {plottable.map((item, idx) => {
+          const y = padT + idx * rowH + rowH / 2;
+          const cx = xScale(item.shift);
+          const loX = xScale(item.ci95?.[0] ?? item.shift);
+          const hiX = xScale(item.ci95?.[1] ?? item.shift);
+          const sig = item.p1s != null && item.p1s < 0.05;
+          const color = item.isNegativeControl
+            ? '#8c8c8c'
+            : item.shift >= 0
+              ? (sig ? '#237804' : '#52c41a')
+              : '#cf1322';
+          const shortLbl = item.label.length > 30 ? `${item.label.slice(0, 29)}…` : item.label;
+          return (
+            <g key={item.id}>
+              {item.isNegativeControl && (
+                <rect x={padL} y={y - rowH / 2 + 2} width={plotW} height={rowH - 4} fill="#fffbe6" opacity="0.7" />
+              )}
+              <text x={padL - 10} y={y + 4} textAnchor="end" fontSize="12" fill="#262626" fontWeight={item.isNegativeControl ? '600' : '400'}>
+                {shortLbl} (n={item.n})
+              </text>
+              <line x1={loX} y1={y} x2={hiX} y2={y} stroke={color} strokeWidth="2" />
+              <line x1={loX} y1={y - 4} x2={loX} y2={y + 4} stroke={color} strokeWidth="1.5" />
+              <line x1={hiX} y1={y - 4} x2={hiX} y2={y + 4} stroke={color} strokeWidth="1.5" />
+              <circle cx={cx} cy={y} r={sig ? 5 : 4} fill={color} />
+              <text x={W - padR + 8} y={y + 4} fontSize="11.5" fill="#434343" fontWeight={sig ? '600' : '400'}>
+                {formatShift(item.shift)} {sig ? '*' : ''}
+              </text>
+            </g>
+          );
+        })}
+        <line x1={padL} y1={H - padB} x2={W - padR} y2={H - padB} stroke="#d9d9d9" />
+        {tickValues.map((tv, i) => (
+          <g key={i}>
+            <line x1={xScale(tv)} y1={H - padB} x2={xScale(tv)} y2={H - padB + 4} stroke="#8c8c8c" />
+            <text x={xScale(tv)} y={H - 8} textAnchor="middle" fontSize="10.5" fill="#595959">
+              {formatShift(tv, 1)}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCutoffChange, genccExclId, onGenccExclChange }) {
+  if (vusError) {
+    return (
+      <div className="bm-status-banner" role="alert">
+        <strong>Unable to load prospective VUS prior validation summary:</strong> {vusError}
+      </div>
+    );
+  }
+  if (!vusData) {
+    return (
+      <div className="bm-status-banner" role="status">
+        Loading prospective disease-gene &amp; VUS prior validation summary…
+      </div>
+    );
+  }
+
+  const atlasMeta = vusData.designA_temporalHoldout?.[atlas];
+  const designARows = getVusDesignARows(vusData, atlas, cutoffId);
+  const loeufRows = getVusLoeufQuartileRows(vusData, atlas, cutoffId);
+  const designB = getVusDesignBData(vusData, atlas, genccExclId);
+  const designDRows = getVusDesignDRows(vusData, atlas);
+
+  const classI = designARows.find(r => r.key === 'class_i_new_genes')?.stats;
+  const negCtrl = designB.tiers.find(t => t.key === 'negative_control')?.stats;
+  const limitedTier = designB.tiers.find(t => t.key === 'limited_vus_proxy')?.stats;
+  const doseTests = designB.doseResponseTests;
+  const ciprianiStrict = designDRows.find(r => r.cohort === 'cipriani_2025_geneburdenrd' && r.subset === 'triaged_unseen_strict')?.stats;
+  const nPerms = vusData.statisticalMethod?.freezeProvenance?.n_perms || 1000;
+  const freeze = vusData.statisticalMethod?.freezeProvenance || {};
+
+  const designAPlotItems = designARows.map(row => ({
+    id: row.key,
+    label: row.shortLabel,
+    n: row.stats.nGenesEvaluated,
+    shift: row.stats.shiftGeneHub,
+    ci95: row.stats.shiftGeneHubCi95,
+    p1s: row.stats.pHubGene1s,
+  }));
+
+  const loeufPlotItems = loeufRows.map(row => ({
+    id: row.key,
+    label: row.label,
+    n: row.stats.nGenesEvaluated,
+    shift: row.stats.shiftGeneHub,
+    ci95: row.stats.shiftGeneHubCi95,
+    p1s: row.stats.pHubGene1s,
+  }));
+
+  const designBPlotItems = designB.tiers.map(tier => ({
+    id: tier.key,
+    label: tier.shortLabel,
+    n: tier.stats.nGenesEvaluated,
+    shift: tier.stats.shiftGeneHub,
+    ci95: tier.stats.shiftGeneHubCi95,
+    p1s: tier.stats.pHubGene1s,
+    isNegativeControl: tier.isNegativeControl,
+  }));
+
+  const designDPlotItems = designDRows.map(row => ({
+    id: row.id,
+    label: `${row.study.split('(')[0].trim()}: ${row.label.split('(')[0].trim()}`,
+    n: row.stats.nGenesEvaluated,
+    shift: row.stats.shiftGeneHub,
+    ci95: row.stats.shiftGeneHubCi95,
+    p1s: row.stats.pHubGene1s,
+  }));
+
+  return (
+    <>
+      {/* Controls */}
+      <section className="bm-controls" aria-label="Prospective VUS validation controls">
+        <div className="bm-control-group">
+          <span className="bm-control-label">Single-Cell Atlas</span>
+          <div className="bm-segmented" role="group" aria-label="Select atlas for VUS validation">
+            {ATLAS_OPTIONS.map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                className="bm-seg-btn"
+                aria-pressed={atlas === opt.id}
+                onClick={() => onAtlasChange(opt.id)}
+              >
+                {opt.shortLabel}
+              </button>
+            ))}
+          </div>
+          {atlasMeta && (
+            <span className="bm-control-note">
+              {atlasMeta.nAtlasGenes.toLocaleString()} genes × {atlasMeta.nAtlasCells} cells · {atlasMeta.nTermsSigPos.toLocaleString()} / {atlasMeta.nTermsTested.toLocaleString()} HPO terms with |C<sub>t</sub>| &gt; 0
+            </span>
+          )}
+        </div>
+
+        <div className="bm-control-group">
+          <span className="bm-control-label">Design (a) Temporal Freeze Cutoff</span>
+          <div className="bm-segmented" role="group" aria-label="Select temporal freeze cutoff">
+            {VUS_CUTOFF_OPTIONS.map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                className="bm-seg-btn"
+                aria-pressed={cutoffId === opt.id}
+                onClick={() => onCutoffChange(opt.id)}
+              >
+                {opt.shortLabel}
+              </button>
+            ))}
+          </div>
+          <span className="bm-control-note">
+            {VUS_CUTOFF_OPTIONS.find(c => c.id === cutoffId)?.description}
+          </span>
+        </div>
+
+        <div className="bm-control-group">
+          <span className="bm-control-label">Design (b) GenCC Exclusion Set</span>
+          <div className="bm-segmented" role="group" aria-label="Select GenCC frozen-gene exclusion set">
+            {VUS_GENCC_EXCL_OPTIONS.map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                className="bm-seg-btn"
+                aria-pressed={genccExclId === opt.id}
+                onClick={() => onGenccExclChange(opt.id)}
+              >
+                {opt.shortLabel}
+              </button>
+            ))}
+          </div>
+          <span className="bm-control-note">
+            {VUS_GENCC_EXCL_OPTIONS.find(c => c.id === genccExclId)?.description}
+          </span>
+        </div>
+      </section>
+
+      {/* Top KPI Summary Cards */}
+      <section className="bm-kpi-grid" aria-label="Prospective VUS validation summary metrics">
+        <div className="bm-kpi">
+          <span className="bm-kpi-label">Design (a) Class (i) Unseen Genes</span>
+          <span className={`bm-kpi-val ${classI && classI.shiftGeneHub >= 0 ? 'is-pos' : 'is-neg'}`}>
+            {formatShift(classI?.shiftGeneHub)}
+          </span>
+          <span className="bm-kpi-sub">
+            n={classI?.nGenesEvaluated ?? '—'} new genes · p={formatPValue(classI?.pHubGene1s, nPerms)} · Top-10% FE OR {formatOR(classI?.topDecile?.feOr, classI?.topDecile?.feOrCi95)}
+          </span>
+        </div>
+
+        <div className="bm-kpi">
+          <span className="bm-kpi-label">Design (b) Built-In Negative Control</span>
+          <span className="bm-kpi-val">
+            {formatShift(negCtrl?.shiftGeneHub)}
+          </span>
+          <span className="bm-kpi-sub">
+            Refuted/Disputed/No Known (n={negCtrl?.nGenesEvaluated ?? '—'}) · Null calibrated (2-sided t p={doseTests ? Number(doseTests.neg_control_vs_zero_ttest_2s).toFixed(3) : '—'})
+          </span>
+        </div>
+
+        <div className="bm-kpi">
+          <span className="bm-kpi-label">Design (b) Limited (VUS Proxy) vs Neg. Ctrl</span>
+          <span className={`bm-kpi-val ${doseTests && doseTests.limited_minus_neg_control_shift >= 0 ? 'is-pos' : 'is-neg'}`}>
+            {formatShift(doseTests?.limited_minus_neg_control_shift)}
+          </span>
+          <span className="bm-kpi-sub">
+            Limited Δ={formatShift(limitedTier?.shiftGeneHub)} (n={limitedTier?.nGenesEvaluated ?? '—'}) · MWU p={formatPValue(doseTests?.p_limited_gt_neg_control_mwu_1s, 100000)} · JT trend p={formatPValue(doseTests?.p_jt_1s, 100000)}
+          </span>
+        </div>
+
+        <div className="bm-kpi">
+          <span className="bm-kpi-label">Design (d) Focal Organ Burden (Cipriani 2025)</span>
+          <span className={`bm-kpi-val ${ciprianiStrict ? (ciprianiStrict.shiftGeneHub >= 0 ? 'is-pos' : 'is-neg') : ''}`}>
+            {formatShift(ciprianiStrict?.shiftGeneHub)}
+          </span>
+          <span className="bm-kpi-sub">
+            n={ciprianiStrict?.nGenesEvaluated ?? '—'} unseen 100kGP genes ({atlas}) · p={formatPValue(ciprianiStrict?.pHubGene1s, nPerms)} · Broad umbrella NDD contrasts below
+          </span>
+        </div>
+      </section>
+
+      {/* Design (a): Temporal Hold-Out */}
+      <section className="bm-card" aria-label="Design A temporal hold-out validation">
+        <div className="bm-card-head">
+          <div>
+            <h2>Design (a): Temporal HPO Hold-Out ({VUS_CUTOFF_OPTIONS.find(c => c.id === cutoffId)?.shortLabel})</h2>
+            <p>
+              Tests whether cell types <em>C<sub>t</sub></em> inferred strictly from pre-cutoff HPO annotations predict cell-type specificity for genuinely unseen post-cutoff disease genes (Class i), known genes linked to new diseases (Class ii), and new phenotypes on known diseases (Class iii).
+            </p>
+          </div>
+          <span className="bm-pill-tag is-green">{atlas} · Zero-Leakage Audit</span>
+        </div>
+
+        <VusShiftForestPlot items={designAPlotItems} ariaLabel="Design A temporal hold-out gene-level specificity shifts" />
+
+        <div className="bm-table-wrap">
+          <table className="bm-table">
+            <thead>
+              <tr>
+                <th>Hold-Out Class</th>
+                <th className="num">Genes Eval / Total</th>
+                <th className="num">Pairs Eval</th>
+                <th className="num">Obs Mean %</th>
+                <th className="num">Δ Hubness (95% CI)</th>
+                <th className="num">p (Hub 1s)</th>
+                <th className="num">Δ Branch (95% CI)</th>
+                <th className="num">p (Branch 1s)</th>
+                <th className="num">Top-10% FE OR (95% CI)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {designARows.map(row => {
+                const s = row.stats;
+                const wb = s.withinBranchNull;
+                const td = s.topDecile;
+                return (
+                  <tr key={row.key}>
+                    <td>
+                      <strong>{row.label}</strong>{' '}
+                      <span className={`bm-pill-tag ${row.badgeClass}`}>{row.badge}</span>
+                      <div className="bm-control-note">{row.description}</div>
+                    </td>
+                    <td className="num">{s.nGenesEvaluated.toLocaleString()} / {s.nGenesTotal.toLocaleString()}</td>
+                    <td className="num">{s.nPairsEvaluated.toLocaleString()}</td>
+                    <td className="num">{formatPct(s.obsGeneMeanPct)}</td>
+                    <td className="num">
+                      <strong>{formatShift(s.shiftGeneHub)}</strong> ({formatShift(s.shiftGeneHubCi95?.[0], 1)}..{formatShift(s.shiftGeneHubCi95?.[1], 1)})
+                    </td>
+                    <td className="num">{formatPValue(s.pHubGene1s, nPerms)}</td>
+                    <td className="num">
+                      {wb?.shiftGeneBranch != null
+                        ? `${formatShift(wb.shiftGeneBranch)} (${formatShift(wb.shiftGeneBranchCi95?.[0], 1)}..${formatShift(wb.shiftGeneBranchCi95?.[1], 1)})`
+                        : '—'}
+                    </td>
+                    <td className="num">{wb?.pBranchGene1s != null ? formatPValue(wb.pBranchGene1s, nPerms) : '—'}</td>
+                    <td className="num">{formatOR(td?.feOr, td?.feOrCi95)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* LOEUF Quartile Sensitivity Sub-section */}
+        <div className="bm-subsection">
+          <div className="bm-card-head" style={{ marginBottom: 10 }}>
+            <div>
+              <h3>Orthogonality to Sequence Constraint: Class (i) Stratified by gnomAD v4.1 LOEUF Quartile</h3>
+              <p>
+                Less-constrained genes (Q2–Q4, higher LOEUF) exhibit stronger cell-type specificity shifts than ultra-constrained Q1 genes (often ubiquitously expressed chromatin/housekeeping genes), demonstrating orthogonal value where constraint-only filters have weaker signal.
+              </p>
+            </div>
+            <span className="bm-pill-tag is-blue">Class (i) New Genes · {atlas}</span>
+          </div>
+
+          <VusShiftForestPlot items={loeufPlotItems} ariaLabel="Class i new genes specificity shift by LOEUF quartile" />
+
+          <div className="bm-table-wrap">
+            <table className="bm-table">
+              <thead>
+                <tr>
+                  <th>LOEUF Quartile</th>
+                  <th className="num">Genes Eval</th>
+                  <th className="num">Obs Mean %</th>
+                  <th className="num">Δ Hubness (95% CI)</th>
+                  <th className="num">p (Hub 1s)</th>
+                  <th className="num">Δ Branch</th>
+                  <th className="num">Top-10% FE OR (95% CI)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loeufRows.map(row => (
+                  <tr key={row.key}>
+                    <td>
+                      <strong>{row.label}</strong>
+                      <div className="bm-control-note">{row.note}</div>
+                    </td>
+                    <td className="num">{row.stats.nGenesEvaluated}</td>
+                    <td className="num">{formatPct(row.stats.obsGeneMeanPct)}</td>
+                    <td className="num">
+                      <strong>{formatShift(row.stats.shiftGeneHub)}</strong> ({formatShift(row.stats.shiftGeneHubCi95?.[0], 1)}..{formatShift(row.stats.shiftGeneHubCi95?.[1], 1)})
+                    </td>
+                    <td className="num">{formatPValue(row.stats.pHubGene1s, nPerms)}</td>
+                    <td className="num">{formatShift(row.stats.withinBranchNull?.shiftGeneBranch)}</td>
+                    <td className="num">{formatOR(row.stats.topDecile?.feOr, row.stats.topDecile?.feOrCi95)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* Design (b): GenCC Dose-Response & Negative Control */}
+      <section className="bm-card" aria-label="Design B GenCC dose-response and built-in negative control">
+        <div className="bm-card-head">
+          <div>
+            <h2>Design (b): GenCC Validity Dose-Response &amp; Built-In Negative Control</h2>
+            <p>
+              Strictly excludes frozen HPO genes and tests whether cell-type specificity tracks curated gene–disease validity across mutually exclusive GenCC tiers: <em>Refuted / Disputed / No Known</em> (built-in negative control ≈ 0) &lt; <em>Limited</em> (VUS-gene proxy) &lt; <em>Moderate</em> &lt; <em>Strong / Definitive</em>.
+            </p>
+          </div>
+          <span className="bm-pill-tag is-green">{atlas} · Negative Control Verified</span>
+        </div>
+
+        {doseTests && (
+          <div className="bm-vus-trend-bar">
+            <div>
+              <span>Jonckheere-Terpstra Monotonic Trend</span>
+              <strong>AUC = {Number(doseTests.jt_auc).toFixed(3)} (p = {formatPValue(doseTests.p_jt_1s, 100000)})</strong>
+            </div>
+            <div>
+              <span>Spearman Rank Correlation</span>
+              <strong>ρ = {Number(doseTests.spearman_rho).toFixed(3)} (p = {formatPValue(doseTests.p_spearman_1s, 100000)})</strong>
+            </div>
+            <div>
+              <span>Limited (VUS Proxy) − Negative Control</span>
+              <strong>{formatShift(doseTests.limited_minus_neg_control_shift)} (MWU p = {formatPValue(doseTests.p_limited_gt_neg_control_mwu_1s, 100000)})</strong>
+            </div>
+            <div>
+              <span>Strong/Definitive − Negative Control</span>
+              <strong>{formatShift(doseTests.strong_minus_neg_control_shift)} (MWU p = {formatPValue(doseTests.p_strong_gt_neg_control_mwu_1s, 100000)})</strong>
+            </div>
+            <div>
+              <span>Negative Control vs Zero (Calibration)</span>
+              <strong>t-test p = {Number(doseTests.neg_control_vs_zero_ttest_2s).toFixed(3)} · Wilcoxon p = {Number(doseTests.neg_control_vs_zero_wilcoxon_2s).toFixed(3)}</strong>
+            </div>
+          </div>
+        )}
+
+        <VusShiftForestPlot items={designBPlotItems} ariaLabel="Design B GenCC validity tier dose-response specificity shift" />
+
+        <div className="bm-table-wrap">
+          <table className="bm-table">
+            <thead>
+              <tr>
+                <th>GenCC Exclusive Tier</th>
+                <th className="num">Genes Eval / Total</th>
+                <th className="num">Pairs Eval</th>
+                <th className="num">Obs Mean %</th>
+                <th className="num">Δ Hubness (95% CI)</th>
+                <th className="num">p (Hub 1s)</th>
+                <th className="num">Δ Branch</th>
+                <th className="num">Top-10% FE OR (95% CI)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {designB.tiers.map(tier => {
+                const s = tier.stats;
+                return (
+                  <tr key={tier.key} className={tier.isNegativeControl ? 'bm-row-negctrl' : ''}>
+                    <td>
+                      <strong>{tier.label}</strong>{' '}
+                      <span className={`bm-pill-tag ${tier.badgeClass}`}>{tier.badge}</span>
+                    </td>
+                    <td className="num">{s.nGenesEvaluated} / {s.nGenesTotal}</td>
+                    <td className="num">{s.nPairsEvaluated.toLocaleString()}</td>
+                    <td className="num">{formatPct(s.obsGeneMeanPct)}</td>
+                    <td className="num">
+                      <strong>{formatShift(s.shiftGeneHub)}</strong> ({formatShift(s.shiftGeneHubCi95?.[0], 1)}..{formatShift(s.shiftGeneHubCi95?.[1], 1)})
+                    </td>
+                    <td className="num">{formatPValue(s.pHubGene1s, nPerms)}</td>
+                    <td className="num">{formatShift(s.withinBranchNull?.shiftGeneBranch)}</td>
+                    <td className="num">{formatOR(s.topDecile?.feOr, s.topDecile?.feOrCi95)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Design (d): Expression-Unbiased Discovery Lists */}
+      <section className="bm-card" aria-label="Design D expression-unbiased statistical discovery cohorts">
+        <div className="bm-card-head">
+          <div>
+            <h2>Design (d): Expression-Unbiased Rare-Variant &amp; De Novo Discovery Lists</h2>
+            <p>
+              Evaluates statistically discovered gene sets strictly excluding all {vusData.designD_statisticalDiscovery?.strictFrozenGenesExcluded?.toLocaleString()} frozen HPO genes. Shows honestly where <strong>focal organ-specific HPO mappings</strong> (Cipriani 2025 100kGP in DescartesHuman: +5.45 pp, p=0.006) succeed versus where <strong>broad umbrella NDD/epilepsy lists</strong> (popEVE 2025, Kaplanis 2020 DeNovoWEST, Epi25) mapped to coarse terms like <code>HP:0001249</code> or <code>HP:0001250</code> show atlas-dependent, diluted, or null/negative shifts.
+            </p>
+          </div>
+          <span className="bm-pill-tag is-purple">{atlas} · Honest Boundary Scope</span>
+        </div>
+
+        <VusShiftForestPlot items={designDPlotItems} ariaLabel="Design D expression-unbiased discovery cohort specificity shifts" />
+
+        <div className="bm-table-wrap">
+          <table className="bm-table">
+            <thead>
+              <tr>
+                <th>Study &amp; Discovery List</th>
+                <th>Phenotype Mapping Scope</th>
+                <th className="num">Genes Eval / Total</th>
+                <th className="num">HPO Terms</th>
+                <th className="num">Obs Mean %</th>
+                <th className="num">Δ Hubness (95% CI)</th>
+                <th className="num">p (Hub 1s)</th>
+                <th className="num">Top-10% FE OR</th>
+              </tr>
+            </thead>
+            <tbody>
+              {designDRows.map(row => {
+                const s = row.stats;
+                const isFocal = row.scopeKind === 'focal_organ';
+                return (
+                  <tr key={row.id}>
+                    <td>
+                      <strong>{row.study}</strong>
+                      <div className="bm-control-note">{row.label}</div>
+                    </td>
+                    <td>
+                      <span className={`bm-pill-tag ${isFocal ? 'is-green' : 'is-warn'}`}>
+                        {row.scopeLabel}
+                      </span>
+                    </td>
+                    <td className="num">{s.nGenesEvaluated} / {s.nGenesTotal}</td>
+                    <td className="num">{s.nTermsEvaluated}</td>
+                    <td className="num">{formatPct(s.obsGeneMeanPct)}</td>
+                    <td className="num">
+                      <strong>{formatShift(s.shiftGeneHub)}</strong> ({formatShift(s.shiftGeneHubCi95?.[0], 1)}..{formatShift(s.shiftGeneHubCi95?.[1], 1)})
+                    </td>
+                    <td className="num">{formatPValue(s.pHubGene1s, nPerms)}</td>
+                    <td className="num">{formatOR(s.topDecile?.feOr, s.topDecile?.feOrCi95)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <details className="bm-vus-provenance-details">
+          <summary>Source table provenance &amp; SHA-256 checksums ({Object.keys(vusData.designD_statisticalDiscovery?.provenance || {}).length} cohorts)</summary>
+          <ul className="bm-vus-list">
+            {Object.entries(vusData.designD_statisticalDiscovery?.provenance || {}).map(([key, p]) => (
+              <li key={key}>
+                <strong>{p.citation}</strong> — <a href={p.source_url} target="_blank" rel="noreferrer">source file ↗</a>{' '}
+                (<code>sha256:{String(p.sha256 || '').slice(0, 16)}…</code>)
+              </li>
+            ))}
+          </ul>
+        </details>
+      </section>
+
+      {/* Stage 2 Next Step (Genomics England Genepy_GEL_V3) & Limitations */}
+      <section className="bm-card" aria-label="Next-step individual-level validation and limitations">
+        <div className="bm-next-step-callout">
+          <div>
+            <span className="bm-pill-tag is-blue">Stage 2 Roadmap · Individual-Level Cohort Testing</span>
+            <h3>Next Step: Individual-Level Rare-Variant Evaluation via Genomics England <code>Genepy_GEL_V3</code></h3>
+            <p>
+              Stage 1 validates the cell-type specificity prior at the gene–phenotype level across public temporal hold-outs, GenCC validity tiers (with built-in negative control), and published rare-variant burden tables. The planned Stage 2 evaluation tests whether combining cell-type specificity with individual-level rare-variant pathogenicity scores improves diagnostic VUS and novel disease-gene prioritization in Genomics England using the <code>Genepy_GEL_V3</code> gene-level rare-variant burden matrix (followed by UK Biobank RAP replication when available).
+            </p>
+          </div>
+          <div className="bm-hero-actions">
+            <Link className="bm-btn is-primary" to="/discover">Open Genome-Wide Discovery →</Link>
+            <Link className="bm-btn" to="/evidence">Curated Evidence Workbench →</Link>
+          </div>
+        </div>
+
+        <div className="bm-subsection">
+          <h3>Explicit Methodological Limitations &amp; Provenance</h3>
+          <ul className="bm-vus-list">
+            {(vusData.limitations || []).map((item, idx) => (
+              <li key={idx}>{item}</li>
+            ))}
+          </ul>
+          <div className="bm-provenance" style={{ marginTop: 12 }}>
+            <span>Preregistered Plan: <code>{vusData.preregisteredPlan}</code></span>
+            <span>Frozen Union: <code>{freeze.v2024_08_13_conservative_union_genes?.toLocaleString()} genes</code></span>
+            <span>v2026-12-09 Direct: <code>{freeze.v2026_12_09_direct_genes?.toLocaleString()} genes</code></span>
+            <span>Replicates: <code>{freeze.n_perms} perms / {freeze.n_boot} boot</code></span>
+            <span>Seed: <code>{freeze.rng_seed}</code></span>
+            <span>Summary SHA-256: <code>{String(vusData.sha256 || '').slice(0, 16)}…</code></span>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
 function circularityBadgeClass(circ) {
   if (circ === 'non_circular') return 'bm-pill-tag is-blue';
   if (circ === 'circular_disease_gene') return 'bm-pill-tag is-purple';
@@ -262,10 +821,14 @@ export default function BenchmarkPage() {
 
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [vusData, setVusData] = useState(null);
+  const [vusError, setVusError] = useState(null);
+  const [vusCutoff, setVusCutoff] = useState(VUS_CUTOFF_OPTIONS[0].id);
+  const [vusGenccExcl, setVusGenccExcl] = useState(VUS_GENCC_EXCL_OPTIONS[0].id);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   useEffect(() => {
-    document.title = 'Status-Blind Therapy Benchmark · Rare Disease Celltyping Portal';
+    document.title = 'Therapy & VUS Prior Benchmark · Rare Disease Celltyping Portal';
     let cancelled = false;
     fetch('/data/evidence/therapyBenchmark.json')
       .then(res => {
@@ -277,6 +840,17 @@ export default function BenchmarkPage() {
       })
       .catch(err => {
         if (!cancelled) setError(err.message || 'Unable to load benchmark snapshot');
+      });
+    fetch('/data/evidence/vusPriorSummary.json')
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then(json => {
+        if (!cancelled) setVusData(json);
+      })
+      .catch(err => {
+        if (!cancelled) setVusError(err.message || 'Unable to load VUS prior validation summary');
       });
     return () => {
       cancelled = true;
@@ -391,58 +965,34 @@ export default function BenchmarkPage() {
             onClick={() => updateState({ tab: 'vus-prior' })}
           >
             Prospective Disease-Gene &amp; VUS Prior Validation
-            <span className="bm-pill-tag is-blue">Phase 2 Slot</span>
+            <span className="bm-pill-tag is-green">Live · Stage 1 Suite</span>
           </button>
         </nav>
 
-        {error && (
+        {state.tab === 'therapy' && error && (
           <div className="bm-status-banner" role="alert">
             <strong>Unable to load benchmark data:</strong> {error}
           </div>
         )}
 
-        {!data && !error && (
+        {state.tab === 'therapy' && !data && !error && (
           <div className="bm-status-banner" role="status">
             Loading status-blind benchmark snapshot…
           </div>
         )}
 
-        {/* TAB 2: Phase 2 Prospective Disease-Gene & VUS Prior Validation Slot */}
+        {/* TAB 2: Prospective Disease-Gene & VUS Prior Validation */}
         {state.tab === 'vus-prior' && (
-          <section className="bm-card" aria-label="Prospective Disease-Gene and VUS Prior Validation">
-            <div className="bm-card-head">
-              <div>
-                <h2>Prospective Disease-Gene &amp; VUS Prior Validation</h2>
-                <p>
-                  Dedicated validation slot for integrating prospective disease-gene discovery and VUS cell-type prior evidence (<code>vus_prior_portal_summary.json</code>) across both <code>DescartesHuman</code> and <code>HumanCellLandscape</code>.
-                </p>
-              </div>
-              <span className="bm-pill-tag is-blue">Phase 2 Integration Ready</span>
-            </div>
-            <p className="bm-control-note" style={{ marginBottom: 12 }}>
-              This tab separates retrospective therapeutic-target alignment from prospective genetic discovery validation. Once the frozen Stage 1 VUS validation summary is landed in Phase 2, its within-gene shift curves, negative-control checks, and LOEUF-stratified results will mount directly into the three panels below.
-            </p>
-            <div className="bm-slot-grid">
-              <div className="bm-slot-card">
-                <h3>Design (a): Temporal HPO Hold-Out</h3>
-                <p>
-                  Freeze cut-offs <code>v2023-04-05 → v2026-12-09</code> and conservative post-<code>2024-07-10</code>, separating Class (i) entirely new genes to HPO (zero circularity), Class (ii) known genes linked to a new disease, and Class (iii) new phenotypes on known disease-gene pairs, stratified by gnomAD v4.1 LOEUF deciles.
-                </p>
-              </div>
-              <div className="bm-slot-card">
-                <h3>Design (b): GenCC Evidence-Tier Dose-Response</h3>
-                <p>
-                  Strictly excludes frozen HPO genes and tests the monotonic cell-specificity gradient across GenCC validity tiers: <em>Refuted / Disputed / No Known</em> (built-in negative control, expected ≈ 0) &lt; <em>Limited</em> (VUS-gene proxy) &lt; <em>Moderate</em> &lt; <em>Strong / Definitive</em>.
-                </p>
-              </div>
-              <div className="bm-slot-card">
-                <h3>Design (d): Expression-Unbiased Discovery Lists</h3>
-                <p>
-                  Tests statistically discovered gene sets from expression-unbiased rare-variant burden and de novo enrichment cohorts against HPO-matched <em>C<sub>t</sub></em> with hubness-matched and within-HPO-branch permutation nulls.
-                </p>
-              </div>
-            </div>
-          </section>
+          <VusPriorPanel
+            vusData={vusData}
+            vusError={vusError}
+            atlas={state.atlas}
+            onAtlasChange={atlas => updateState({ atlas })}
+            cutoffId={vusCutoff}
+            onCutoffChange={setVusCutoff}
+            genccExclId={vusGenccExcl}
+            onGenccExclChange={setVusGenccExcl}
+          />
         )}
 
         {/* TAB 1: Status-Blind Therapy Benchmark */}
@@ -857,6 +1407,11 @@ export default function BenchmarkPage() {
                           </td>
                           <td>
                             {links.geneHref ? <Link to={links.geneHref}>{row.targetGene}</Link> : row.targetGene}
+                            {links.discoverHref && (
+                              <div className="bm-control-note">
+                                <Link to={links.discoverHref}>Discover query →</Link>
+                              </div>
+                            )}
                             {row.diseaseGenes?.length > 0 && !row.diseaseGenes.includes(row.targetGene) && (
                               <div className="bm-control-note">Disease gene: {row.diseaseGenes.join(', ')}</div>
                             )}

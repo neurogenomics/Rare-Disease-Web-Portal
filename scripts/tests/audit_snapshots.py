@@ -204,6 +204,26 @@ SCHEMAS = {
         'atlases': obj(['DescartesHuman', 'HumanCellLandscape']),
         'drilldown': obj(['tier_a_curated', 'tier_b_direct', 'tier_b_direct_total', 'tier_b_direct_truncated']),
     }),
+    'vusPriorSummary.json': obj([
+        'schemaVersion', 'generatedAt', 'title', 'preregisteredPlan', 'statisticalMethod',
+        'designA_temporalHoldout', 'designB_genccDoseResponse', 'designD_statisticalDiscovery',
+        'limitations', 'sha256',
+    ], {
+        'schemaVersion': STRING,
+        'generatedAt': STRING,
+        'title': STRING,
+        'preregisteredPlan': STRING,
+        'statisticalMethod': obj(['primaryEstimand', 'nulls', 'topDecileModel', 'freezeProvenance']),
+        'designA_temporalHoldout': obj(['DescartesHuman', 'HumanCellLandscape']),
+        'designB_genccDoseResponse': obj(['exclusionSets', 'atlases'], {
+            'atlases': obj(['DescartesHuman', 'HumanCellLandscape']),
+        }),
+        'designD_statisticalDiscovery': obj(['strictFrozenGenesExcluded', 'provenance', 'atlases'], {
+            'atlases': obj(['DescartesHuman', 'HumanCellLandscape']),
+        }),
+        'limitations': {'type': 'array', 'minItems': 1, 'items': STRING},
+        'sha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+    }),
 }
 PUBLIC_SCHEMAS = {
     'associations': obj(['_metadata', 'hpo_id', 'rows'], {'rows': {'type': 'array', 'items': ASSOCIATION}}),

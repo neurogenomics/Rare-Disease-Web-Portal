@@ -107,6 +107,10 @@ function buildReciprocalLinks(row, query) {
     mp.set('tab', 'modalities');
     links.push({ label: 'Evidence: Modalities tab', to: `/evidence?${mp}`, internal: true });
   }
+  const bm = new URLSearchParams();
+  if (row.gene) bm.set('q', row.gene);
+  if (query.atlas) bm.set('atlas', query.atlas);
+  links.push({ label: `Therapy benchmark (${row.gene})`, to: `/benchmark?${bm}`, internal: true });
   if (row.ncbiGeneId) {
     links.push({
       label: `NCBI Gene (${row.ncbiGeneId}) ↗`,

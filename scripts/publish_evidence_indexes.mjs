@@ -9,7 +9,7 @@ const destination = new URL('frontend/public/data/evidence/', root);
 mkdirSync(destination, { recursive: true });
 const bundleDir = new URL('data/evidence/published/', root);
 if (existsSync(new URL('manifest.json', bundleDir))) await restoreSnapshots(bundleDir, destination);
-for (const name of ['atlasIndex','genePhenotypes','hpoTerms','geneExpression','dosageEvidence','trialIndex','cellIndex','therapyBenchmark']) {
+for (const name of ['atlasIndex','genePhenotypes','hpoTerms','geneExpression','dosageEvidence','trialIndex','cellIndex','therapyBenchmark','vusPriorSummary']) {
   copyFileSync(new URL(name + '.json', source), new URL(name + '.json', destination));
 }
 copyFileSync(new URL('frontend/src/data/hpoSeverity.json', root), new URL('hpoSeverity.json', destination));
@@ -39,4 +39,4 @@ const reverseRows = publishCellSnapshots(destination);
 const discoveryStatus = existsSync(new URL('discovery/genes.json', destination))
   ? ' and genome-wide discovery snapshots'
   : '';
-console.log(`Published nine evidence datasets, a ${Object.keys(identifiers).length}-gene identifier bridge, ${reverseRows.toLocaleString()} signed reverse cell rows (q < 0.05)${discoveryStatus}.`);
+console.log(`Published ten evidence datasets, a ${Object.keys(identifiers).length}-gene identifier bridge, ${reverseRows.toLocaleString()} signed reverse cell rows (q < 0.05)${discoveryStatus}.`);

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   DEFAULT_BENCHMARK_STATE,
+  VUS_CUTOFF_OPTIONS,
+  VUS_GENCC_EXCL_OPTIONS,
   parseBenchmarkParams,
   serializeBenchmarkParams,
   filterDrilldownRows,
@@ -14,6 +17,10 @@ import {
   getOverallStratum,
   getStratificationRows,
   buildBenchmarkExportJson,
+  getVusDesignARows,
+  getVusLoeufQuartileRows,
+  getVusDesignBData,
+  getVusDesignDRows,
 } from '../src/lib/benchmarkModel.js';
 
 const sampleRows = [
@@ -161,6 +168,7 @@ test('buildBenchmarkDeepLinks preserves portal explorer atlas, HPO, cell, gene, 
   assert.equal(links.cellHref, '/celltype?cell=Schwann_cells&jump=Schwann_cells&atlas=DescartesHuman&db_type=DescartesHuman');
   assert.equal(links.geneHref, '/evidence?tab=variants&gene=TTR');
   assert.equal(links.therapyHref, '/evidence?therapy=patisiran-attr');
+  assert.equal(links.discoverHref, '/discover?hpo=HP%3A0009830&atlas=DescartesHuman&search=TTR');
   assert.deepEqual(links.nctHrefs, [{ id: 'NCT01960348', href: 'https://clinicaltrials.gov/study/NCT01960348' }]);
 });
 
@@ -204,4 +212,34 @@ test('formatting helpers and export payload handle boundary values honestly', ()
   const exp = buildBenchmarkExportJson(mockData, DEFAULT_BENCHMARK_STATE, [sampleRows[1]]);
   assert.equal(exp.benchmarkSha256, 'abc123');
   assert.equal(exp.filteredUnitCount, 1);
+});
+
+test('VUS prior summary selectors expose Design (a), LOEUF quartiles, Design (b) negative control, and Design (d) across both atlases', () => {
+  const vusPath = new URL('../src/data/evidence/vusPriorSummary.json', import.meta.url);
+  const vusData = JSON.parse(readFileSync(vusPath, 'utf8'));
+
+  for (const atlas of ['DescartesHuman', 'HumanCellLandscape']) {
+    const a24 = getVusDesignARows(vusData, atlas, VUS_CUTOFF_OPTIONS[0].id);
+    assert.deepEqual(a24.map(r => r.key), ['class_i_new_genes', 'class_ii_new_disease', 'class_iii_new_phenotype_existing_disease']);
+    assert.ok(a24[0].stats.shiftGeneHub > 0, `${atlas} Class (i) conservative shift must be positive`);
+
+    const a23 = getVusDesignARows(vusData, atlas, VUS_CUTOFF_OPTIONS[1].id);
+    assert.equal(a23.length, 4);
+
+    const loeuf = getVusLoeufQuartileRows(vusData, atlas, VUS_CUTOFF_OPTIONS[0].id);
+    assert.deepEqual(loeuf.map(r => r.key), ['1.0', '2.0', '3.0', '4.0']);
+
+    const bStrict = getVusDesignBData(vusData, atlas, VUS_GENCC_EXCL_OPTIONS[0].id);
+    assert.deepEqual(bStrict.tiers.map(t => t.key), ['negative_control', 'limited_vus_proxy', 'moderate', 'strong_definitive']);
+    assert.ok(bStrict.doseResponseTests.p_jt_1s < 0.05, `${atlas} GenCC JT trend must be significant`);
+    assert.ok(bStrict.doseResponseTests.limited_minus_neg_control_shift > 0, `${atlas} Limited > Neg Control`);
+    assert.ok(bStrict.doseResponseTests.neg_control_vs_zero_ttest_2s > 0.05, `${atlas} Negative control calibrated near null`);
+
+    const dRows = getVusDesignDRows(vusData, atlas);
+    assert.equal(dRows.length, 9);
+    assert.ok(dRows.some(r => r.cohort === 'cipriani_2025_geneburdenrd'));
+    assert.ok(dRows.some(r => r.cohort === 'popeve_2025'));
+    assert.ok(dRows.some(r => r.cohort === 'kaplanis_2020_denovowest'));
+    assert.ok(dRows.some(r => r.cohort === 'epi25'));
+  }
 });

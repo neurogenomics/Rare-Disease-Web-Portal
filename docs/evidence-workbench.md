@@ -6,9 +6,7 @@ variant assertions. Its assessments distinguish clinical response from delivery,
 target engagement, functional rescue and bypass. They do not establish an
 independent therapeutic accuracy estimate or patient-specific eligibility.
 
-Start at `/evidence` (curated 103-gene workbench) or `/discover` (genome-wide
-Discovery Query Builder across all 5,285 HPO and therapeutic-target genes; see
-[discovery-queries.md](discovery-queries.md)). The original `/approved-therapies`
+Start at `/discover` (genome-wide Discovery Query Builder across all 5,285 HPO and therapeutic-target genes; see [discovery-queries.md](discovery-queries.md)), `/benchmark` (Status-Blind Therapy Benchmark and Prospective Disease-Gene & VUS Prior Validation; see [benchmark-methods.md](benchmark-methods.md)), or `/evidence` (curated 103-gene workbench). The original `/approved-therapies`
 and `/gene-therapy` routes now use the same workbench. Phenotype, gene and exact atlas/cell selections
 from the older explorers carry into it. Reciprocal links return to the biological
 explorers from treatment endpoints, gene expression, variant details

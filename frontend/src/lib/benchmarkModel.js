@@ -250,10 +250,15 @@ export function buildBenchmarkDeepLinks(row, atlas) {
   const therapyHref = row?.assessmentId
     ? `/evidence?therapy=${encodeURIComponent(row.assessmentId)}`
     : null;
+  const discoverParams = new URLSearchParams();
+  if (/^HP:\d{7}$/.test(row?.hpoId || '')) discoverParams.set('hpo', row.hpoId);
+  if (atlas) discoverParams.set('atlas', atlas);
+  if (row?.targetGene) discoverParams.set('search', row.targetGene);
+  const discoverHref = discoverParams.toString() ? `/discover?${discoverParams}` : '/discover';
   const nctHrefs = (row?.nctIds || [])
     .filter(id => /^NCT\d{8}$/.test(id))
     .map(id => ({ id, href: `https://clinicaltrials.gov/study/${id}` }));
-  return { phenotypeHref, cellHref, geneHref, therapyHref, nctHrefs };
+  return { phenotypeHref, cellHref, geneHref, therapyHref, discoverHref, nctHrefs };
 }
 
 export function formatPct(val, digits = 1) {
@@ -372,4 +377,241 @@ export function buildBenchmarkExportJson(data, state, filteredRows) {
     filteredUnitCount: filteredRows.length,
     units: filteredRows,
   };
+}
+
+export const VUS_CUTOFF_OPTIONS = [
+  {
+    id: 'v2024-08-13_conservative_to_v2026-12-09',
+    label: 'Post-2024-08-13 Conservative (Zero-Leakage Primary)',
+    shortLabel: 'v2024-08-13 Conservative',
+    description: 'Excludes the union of v2023-04-05, HPOExplorer, hpo_matrix.rds (2024-07-10), and v2024-08-13 (5,193 genes) before scoring new additions through v2026-12-09.',
+  },
+  {
+    id: 'v2023-04-05_to_v2026-12-09',
+    label: 'v2023-04-05 → v2026-12-09 (Historical Freeze)',
+    shortLabel: 'v2023-04-05 Freeze',
+    description: 'Full 3.5-year temporal window from HPO v2023-04-05 (4,918 genes) to v2026-12-09, including a strict sub-stratum excluding the 96 genes added in hpo_matrix.rds.',
+  },
+];
+
+export const VUS_GENCC_EXCL_OPTIONS = [
+  {
+    id: 'strict_excl_all_frozen',
+    label: 'Strict Exclusion (5,193 frozen HPO genes)',
+    shortLabel: 'Strict (5,193 excl.)',
+    description: 'Removes every gene present in any pre-cutoff HPO freeze (v2023-04-05 ∪ HPOExplorer ∪ hpo_matrix.rds ∪ v2024-08-13).',
+  },
+  {
+    id: 'excl_v2023_and_hpo_matrix',
+    label: 'v2023 + hpo_matrix Exclusion (5,014 genes)',
+    shortLabel: 'v2023 + hpo_matrix (5,014 excl.)',
+    description: 'Removes genes present in HPO v2023-04-05 or MSTExplorer hpo_matrix.rds (2024-07-10).',
+  },
+];
+
+const DESIGN_A_CLASS_META = [
+  {
+    key: 'class_i_new_genes',
+    label: 'Class (i): Entirely New Genes to HPO',
+    shortLabel: 'Class (i) New Genes',
+    badge: 'Zero Circularity',
+    badgeClass: 'is-green',
+    description: 'Genes completely absent from the frozen HPO universe at cutoff, newly linked to rare disease by v2026-12-09.',
+  },
+  {
+    key: 'class_i_strict_excl_hpo_matrix',
+    label: 'Class (i-strict): Excl. hpo_matrix.rds',
+    shortLabel: 'Class (i) Strict',
+    badge: 'Leakage Control',
+    badgeClass: 'is-blue',
+    description: 'Subset of v2023-04-05 Class (i) genes also absent from the 2024-07-10 MSTExplorer hpo_matrix.rds snapshot.',
+  },
+  {
+    key: 'class_ii_new_disease',
+    label: 'Class (ii): Known Gene → New Disease',
+    shortLabel: 'Class (ii) New Disease',
+    badge: 'Novel Indication',
+    badgeClass: 'is-blue',
+    description: 'Previously known HPO genes linked to a new OMIM/ORPHA disease after cutoff, evaluated on newly added phenotypes.',
+  },
+  {
+    key: 'class_iii_new_phenotype_existing_disease',
+    label: 'Class (iii): New Phenotype on Existing Disease',
+    shortLabel: 'Class (iii) New Phenotype',
+    badge: 'Phenotype Expansion',
+    badgeClass: 'is-purple',
+    description: 'New HPO phenotypes added post-cutoff to an already established gene–disease relationship.',
+  },
+];
+
+const LOEUF_QUARTILE_LABELS = {
+  '1.0': { label: 'Q1 (Most constrained)', note: 'Lowest LOEUF; strongest sequence-level constraint (often ubiquitous essential/chromatin genes)' },
+  '2.0': { label: 'Q2 (Moderately constrained)', note: 'Intermediate LoF constraint' },
+  '3.0': { label: 'Q3 (Less constrained)', note: 'Weaker LoF constraint; cell-type prior adds strong orthogonal signal' },
+  '4.0': { label: 'Q4 (Least constrained)', note: 'Highest LOEUF; cell-type prior remains strongly informative where sequence constraint is weak' },
+};
+
+const GENCC_TIER_META = [
+  {
+    key: 'negative_control',
+    label: 'Refuted / Disputed / No Known',
+    shortLabel: 'Negative Control',
+    isNegativeControl: true,
+    badge: 'Built-in Null Control',
+    badgeClass: 'is-warn',
+  },
+  {
+    key: 'limited_vus_proxy',
+    label: 'Limited (VUS-Gene Proxy)',
+    shortLabel: 'Limited (VUS Proxy)',
+    isNegativeControl: false,
+    badge: 'VUS Proxy',
+    badgeClass: 'is-blue',
+  },
+  {
+    key: 'moderate',
+    label: 'Moderate',
+    shortLabel: 'Moderate',
+    isNegativeControl: false,
+    badge: 'Emerging Validity',
+    badgeClass: 'is-purple',
+  },
+  {
+    key: 'strong_definitive',
+    label: 'Strong / Definitive',
+    shortLabel: 'Strong / Definitive',
+    isNegativeControl: false,
+    badge: 'Established Validity',
+    badgeClass: 'is-green',
+  },
+];
+
+const DESIGN_D_ITEMS = [
+  {
+    cohort: 'cipriani_2025_geneburdenrd',
+    subset: 'triaged_unseen_strict',
+    study: 'Cipriani et al. (2025) Nature · 100kGP',
+    label: 'Triaged rare-disease burden (unseen strict)',
+    scopeKind: 'focal_organ',
+    scopeLabel: 'Focal organ-specific HPO',
+  },
+  {
+    cohort: 'cipriani_2025_geneburdenrd',
+    subset: 'triaged_all_mapped',
+    study: 'Cipriani et al. (2025) Nature · 100kGP',
+    label: 'Triaged rare-disease burden (all mapped)',
+    scopeKind: 'focal_organ',
+    scopeLabel: 'Focal organ-specific HPO',
+  },
+  {
+    cohort: 'popeve_2025',
+    subset: 'novel_123_unseen_ID_NDD',
+    study: 'Orenbuch et al. (2025) Nat Genet · popEVE',
+    label: 'Novel 123 NDD candidates (unseen, HP:0001249/HP:0012758)',
+    scopeKind: 'umbrella_ndd',
+    scopeLabel: 'Broad umbrella NDD',
+  },
+  {
+    cohort: 'popeve_2025',
+    subset: 'supp07_489_unseen_ID_NDD',
+    study: 'Orenbuch et al. (2025) Nat Genet · popEVE',
+    label: 'SuppTable07 489 NDD list (unseen)',
+    scopeKind: 'umbrella_ndd',
+    scopeLabel: 'Broad umbrella NDD',
+  },
+  {
+    cohort: 'kaplanis_2020_denovowest',
+    subset: 'unseen_p_full_lt_1e-3',
+    study: 'Kaplanis et al. (2020) Nature · DeNovoWEST',
+    label: 'DeNovoWEST p_full < 1e-3 (unseen, ID/NDD)',
+    scopeKind: 'umbrella_ndd',
+    scopeLabel: 'Broad umbrella NDD',
+  },
+  {
+    cohort: 'kaplanis_2020_denovowest',
+    subset: 'unseen_p_full_lt_1e-2',
+    study: 'Kaplanis et al. (2020) Nature · DeNovoWEST',
+    label: 'DeNovoWEST p_full < 1e-2 (unseen, ID/NDD)',
+    scopeKind: 'umbrella_ndd',
+    scopeLabel: 'Broad umbrella NDD',
+  },
+  {
+    cohort: 'epi25',
+    subset: 'EPI_p_lt_1e-3_unseen',
+    study: 'Epi25 Collaborative (2024) Nat Neurosci',
+    label: 'All Epilepsy p < 1e-3 (unseen, HP:0001250)',
+    scopeKind: 'umbrella_epi',
+    scopeLabel: 'Broad umbrella epilepsy',
+  },
+  {
+    cohort: 'epi25',
+    subset: 'DEE_p_lt_1e-3_unseen',
+    study: 'Epi25 Collaborative (2024) Nat Neurosci',
+    label: 'DEE p < 1e-3 (unseen, HP:0001250)',
+    scopeKind: 'umbrella_epi',
+    scopeLabel: 'Broad umbrella epilepsy',
+  },
+  {
+    cohort: 'epi25',
+    subset: 'GGE_p_lt_1e-2_unseen',
+    study: 'Epi25 Collaborative (2024) Nat Neurosci',
+    label: 'GGE p < 1e-2 (unseen, HP:0002197)',
+    scopeKind: 'umbrella_epi',
+    scopeLabel: 'Broad umbrella epilepsy',
+  },
+];
+
+export function getVusDesignARows(vusData, atlas = 'DescartesHuman', cutoffId = VUS_CUTOFF_OPTIONS[0].id) {
+  const cutoff = vusData?.designA_temporalHoldout?.[atlas]?.cutoffs?.[cutoffId];
+  if (!cutoff) return [];
+  return DESIGN_A_CLASS_META
+    .filter(meta => cutoff[meta.key] != null)
+    .map(meta => ({
+      ...meta,
+      stats: cutoff[meta.key],
+    }));
+}
+
+export function getVusLoeufQuartileRows(vusData, atlas = 'DescartesHuman', cutoffId = VUS_CUTOFF_OPTIONS[0].id) {
+  const quartiles = vusData?.designA_temporalHoldout?.[atlas]?.cutoffs?.[cutoffId]?.sensitivity?.class_i_by_loeuf_quartile;
+  if (!quartiles) return [];
+  return ['1.0', '2.0', '3.0', '4.0']
+    .filter(key => quartiles[key] != null)
+    .map(key => ({
+      key,
+      label: LOEUF_QUARTILE_LABELS[key]?.label || `Q${key}`,
+      note: LOEUF_QUARTILE_LABELS[key]?.note || '',
+      stats: quartiles[key],
+    }));
+}
+
+export function getVusDesignBData(vusData, atlas = 'DescartesHuman', exclId = VUS_GENCC_EXCL_OPTIONS[0].id) {
+  const block = vusData?.designB_genccDoseResponse?.atlases?.[atlas]?.[exclId];
+  if (!block) return { tiers: [], doseResponseTests: null };
+  const tiers = GENCC_TIER_META
+    .filter(meta => block.geneExclusiveTiers?.[meta.key] != null)
+    .map(meta => ({
+      ...meta,
+      stats: block.geneExclusiveTiers[meta.key],
+    }));
+  return {
+    tiers,
+    doseResponseTests: block.doseResponseTests || null,
+  };
+}
+
+export function getVusDesignDRows(vusData, atlas = 'DescartesHuman') {
+  const atlasBlock = vusData?.designD_statisticalDiscovery?.atlases?.[atlas];
+  if (!atlasBlock) return [];
+  return DESIGN_D_ITEMS
+    .map(item => {
+      const stats = atlasBlock[item.cohort]?.[item.subset];
+      if (!stats) return null;
+      return {
+        id: `${item.cohort}:${item.subset}`,
+        ...item,
+        stats,
+      };
+    })
+    .filter(Boolean);
 }
