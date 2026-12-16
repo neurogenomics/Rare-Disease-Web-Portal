@@ -5,7 +5,7 @@ import MainLogo from "./MainLogo";
 import '../../styles/portal-nav.css';
 const groups = [
   {label:'Explore biology',items:[['phenotype','Phenotypes','/phenotype'],['celltype','Cell types','/celltype'],['gene','Genes','/gene'],['severity','Severity','/severity'],['gene-browser','Gene browser','/gene-browser']]},
-  {label:'Evidence',items:[['approved-therapies','Treatment evidence','/evidence'],['variants','Genes & variants','/evidence?tab=variants'],['gene-therapy-targets','Modality requirements','/evidence?tab=modalities'],['methods','Methods & coverage','/evidence?tab=methods']]},
+  {label:'Evidence',items:[['discover','Discovery queries','/discover'],['approved-therapies','Treatment evidence','/evidence'],['variants','Genes & variants','/evidence?tab=variants'],['gene-therapy-targets','Modality requirements','/evidence?tab=modalities'],['methods','Methods & coverage','/evidence?tab=methods']]},
 ];
 export default function CustomHeader({activePageKey}) {
   const [open,setOpen]=useState(false);

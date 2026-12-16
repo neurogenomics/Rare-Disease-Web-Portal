@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { resolve, sep } from 'node:path';
 
+const GROUPS = ['associations', 'variants', 'trials', 'discovery'];
 const digest = content => createHash('sha256').update(content).digest('hex');
 export async function restoreSnapshots(bundleDir, publicDir) {
   const manifestText = await readFile(new URL('manifest.json', bundleDir), 'utf8');
@@ -15,7 +16,7 @@ export async function restoreSnapshots(bundleDir, publicDir) {
   const stamp = new URL('.snapshot-manifest-sha256', publicDir);
   const identity = digest(manifestText);
   const base = resolve(fileURLToPath(publicDir));
-  const validPath = (group, path) => ['associations', 'variants', 'trials'].includes(group) && new RegExp(`^${group}/[A-Za-z0-9_:.-]+\\.json$`).test(path);
+  const validPath = (group, path) => GROUPS.includes(group) && new RegExp(`^${group}/[A-Za-z0-9_:.-]+\\.json$`).test(path);
   if (existsSync(stamp) && (await readFile(stamp, 'utf8')).trim() === identity) {
     let intact = true;
     for (const archive of manifest.archives) {
@@ -32,7 +33,7 @@ export async function restoreSnapshots(bundleDir, publicDir) {
     if (intact) return;
   }
   for (const archive of manifest.archives) {
-    if (!['associations', 'variants', 'trials'].includes(archive.group) || archive.file !== `${archive.group}.ndjson.gz`) throw new Error('Invalid evidence bundle path');
+    if (!GROUPS.includes(archive.group) || archive.file !== `${archive.group}.ndjson.gz`) throw new Error('Invalid evidence bundle path');
     const archivePath = new URL(archive.file, bundleDir);
     const hash = createHash('sha256');
     for await (const block of createReadStream(archivePath)) hash.update(block);
