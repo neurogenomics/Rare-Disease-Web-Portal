@@ -202,6 +202,12 @@ PUBLIC_SCHEMAS = {
         'atlas': {'enum': ['DescartesHuman', 'HumanCellLandscape']}, 'cell': STRING,
         'rows': {'type': 'array', 'items': obj(ASSOCIATION['required'] + ['hpo_id'], ASSOCIATION['properties'])},
     }),
+    'discovery': obj(['metadata'], {
+        'metadata': obj(['schemaVersion', 'kind'], {
+            'schemaVersion': {'const': 1},
+            'kind': {'enum': ['discovery_genes', 'discovery_hpo_genes', 'discovery_expression']},
+        }),
+    }),
 }
 
 
@@ -552,6 +558,8 @@ class Audit:
                     self.check(row['atlas'] == key[0] and row['cell'] == key[1], f'{path.name}: mixed cell/atlas context')
                     self.check(isinstance(row['q'], (int, float)) and 0 <= row['q'] < 0.05, f'{path.name}: reverse row outside declared q scope')
                 self.counts['reverseCellRows'] += len(value['rows'])
+            elif role == 'discovery':
+                self.audit_discovery(path, value, panel)
         for identifier, value in atlas['phenotypes'].items():
             if value['file']:
                 self.check((PUBLIC / value['file'].lstrip('/')).exists(), f'{identifier}: missing atlas file')
@@ -752,7 +760,7 @@ class Audit:
         if manifest is None:
             return
         groups = [archive['group'] for archive in manifest['archives']]
-        self.check(sorted(groups) == ['associations', 'trials', 'variants'], 'Published bundle groups are missing or duplicated')
+        self.check(sorted(groups) == ['associations', 'discovery', 'trials', 'variants'], 'Published bundle groups are missing or duplicated')
         for archive in manifest['archives']:
             group = archive['group']
             if group not in PUBLIC_SCHEMAS or archive['file'] != f'{group}.ndjson.gz':
@@ -795,6 +803,33 @@ class Audit:
                 self.counts['bundleUncompressedBytes'] += total_bytes
             except (OSError, ValueError, KeyError, TypeError) as error:
                 self.fail(f'{path.name}: bundle decode failed: {error}')
+
+    def audit_discovery(self, path, value, panel):
+        meta = value['metadata']
+        kind = meta['kind']
+        if kind == 'discovery_genes':
+            genes = value.get('genes', [])
+            self.counts['discoveryGenes'] = len(genes)
+            self.check(meta.get('clinvarScope') == 'gene_scoped_clinvar_not_phenotype_assigned',
+                       f'{path.name}: missing gene-scoped ClinVar disclaimer')
+            self.check(meta.get('counts', {}).get('totalGenes') == len(genes),
+                       f'{path.name}: discovery gene count mismatch')
+            symbols = {item['g'] for item in genes}
+            self.check(panel.issubset(symbols), f'{path.name}: panel genes missing from discovery index')
+            for item in genes:
+                if item.get('cv') is not None:
+                    self.check(item['cv'].get('scope') == 'gene_scoped_clinvar_not_phenotype_assigned',
+                               f'{path.name}: {item["g"]} ClinVar record missing explicit scope stamp')
+        elif kind == 'discovery_hpo_genes':
+            hpo_map = value.get('hpo', {})
+            self.counts['discoveryHpoTerms'] = len(hpo_map)
+            self.check(meta.get('encoding') == 'delta_sorted_gene_indices', f'{path.name}: unexpected HPO encoding')
+            self.check(meta.get('hpoCount') == len(hpo_map), f'{path.name}: HPO count mismatch')
+        elif kind == 'discovery_expression':
+            cells = value.get('cells', [])
+            self.check(meta.get('atlas') in ('DescartesHuman', 'HumanCellLandscape'), f'{path.name}: unknown atlas')
+            self.check(len(cells) == meta.get('cellCount'), f'{path.name}: cell count mismatch')
+            self.check(len(value.get('cdf', [])) == len(cells), f'{path.name}: CDF/cell length mismatch')
 
     def audit_associations(self, path, value, atlas):
         identifier = value['hpo_id']
