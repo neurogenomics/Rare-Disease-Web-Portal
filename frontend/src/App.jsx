@@ -12,6 +12,7 @@ const PublicationsPage = lazy(() => import('./pages/PublicationsPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 const GeneBrowserPage = lazy(() => import('./pages/GeneBrowserPage'));
 const EvidenceWorkbench = lazy(() => import('./pages/EvidenceWorkbench'));
+const BenchmarkPage = lazy(() => import('./pages/BenchmarkPage'));
 
 /* eslint-disable react/prop-types */
 function ExplorerRoute({ Page }) {
@@ -40,6 +41,7 @@ function App() {
                 <Route path="/gene-therapy" element={<EvidenceWorkbench initialTab="modalities" />} />
                 <Route path="/approved-therapies" element={<EvidenceWorkbench initialTab="therapies" />} />
                 <Route path="/variants" element={<EvidenceWorkbench initialTab="variants" />} />
+                <Route path="/benchmark" element={<BenchmarkPage />} />
                 <Route path="/gene-browser" element={<ExplorerRoute Page={GeneBrowserPage} />} />
                 <Route path="/publications" element={<PublicationsPage />} />
                 <Route path="/about" element={<AboutPage />} />

@@ -189,6 +189,21 @@ SCHEMAS = {
             'negativeHpoIds': {'type': 'array', 'uniqueItems': True, 'items': STRING},
         })}}}),
     'legacyCatalog.json': obj(['metadata', 'therapies'], {'therapies': {'type': 'array', 'items': obj(['id', 'legacyId', 'name', 'mappings'])}}),
+    'therapyBenchmark.json': obj([
+        'metadata', 'schemaVersion', 'protocolDoc', 'generatedAt', 'parameters',
+        'cohortAccounting', 'priorAuditDisclosure', 'atlases', 'drilldown', 'provenance', 'vusValidationSlot',
+    ], {
+        'metadata': obj(['contentSha256', 'schemaVersion', 'generatedAt', 'interpretation'], {
+            'contentSha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+            'schemaVersion': {'const': 1},
+            'generatedAt': STRING,
+            'interpretation': STRING,
+        }),
+        'schemaVersion': {'const': 1},
+        'protocolDoc': STRING,
+        'atlases': obj(['DescartesHuman', 'HumanCellLandscape']),
+        'drilldown': obj(['tier_a_curated', 'tier_b_direct', 'tier_b_direct_total', 'tier_b_direct_truncated']),
+    }),
 }
 PUBLIC_SCHEMAS = {
     'associations': obj(['_metadata', 'hpo_id', 'rows'], {'rows': {'type': 'array', 'items': ASSOCIATION}}),
