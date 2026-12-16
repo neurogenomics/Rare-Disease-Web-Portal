@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / 'frontend/public/data/evidence'
 TARGET = ROOT / 'data/evidence/published'
-GROUPS = ('associations', 'variants', 'trials')
+GROUPS = ('associations', 'variants', 'trials', 'discovery')
 
 
 def pack_group(source, destination, group):

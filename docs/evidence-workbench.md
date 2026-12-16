@@ -6,8 +6,10 @@ variant assertions. Its assessments distinguish clinical response from delivery,
 target engagement, functional rescue and bypass. They do not establish an
 independent therapeutic accuracy estimate or patient-specific eligibility.
 
-Start at `/evidence`. The original `/approved-therapies` and `/gene-therapy`
-routes now use the same workbench. Phenotype, gene and exact atlas/cell selections
+Start at `/evidence` (curated 103-gene workbench) or `/discover` (genome-wide
+Discovery Query Builder across all 5,285 HPO and therapeutic-target genes; see
+[discovery-queries.md](discovery-queries.md)). The original `/approved-therapies`
+and `/gene-therapy` routes now use the same workbench. Phenotype, gene and exact atlas/cell selections
 from the older explorers carry into it. Reciprocal links return to the biological
 explorers from treatment endpoints, gene expression, variant details
 and modality contexts. Gene links use source-backed NCBI identifiers; cell links
@@ -237,6 +239,7 @@ python3 backend/scripts/ingest_hpo_associations.py --export-only
 python3 scripts/refresh_gene_phenotypes.py
 python3 scripts/import_atlas_evidence.py --source-dir /path/to/original/portal/data
 python3 scripts/build_cell_index.py
+python3 scripts/build_discovery_index.py --portal-data-dir /path/to/original/portal/data
 python3 scripts/pack_evidence_snapshots.py
 node scripts/publish_evidence_indexes.mjs
 ```

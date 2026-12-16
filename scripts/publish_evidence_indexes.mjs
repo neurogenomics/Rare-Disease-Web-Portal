@@ -36,4 +36,7 @@ for (const symbol of Object.keys(associations.genes)) {
 writeFileSync(new URL('geneIdentifiers.json', source), JSON.stringify(identifiers) + '\n');
 copyFileSync(new URL('geneIdentifiers.json', source), new URL('geneIdentifiers.json', destination));
 const reverseRows = publishCellSnapshots(destination);
-console.log(`Published nine evidence datasets, a ${Object.keys(identifiers).length}-gene identifier bridge and ${reverseRows.toLocaleString()} signed reverse cell rows (q < 0.05).`);
+const discoveryStatus = existsSync(new URL('discovery/genes.json', destination))
+  ? ' and genome-wide discovery snapshots'
+  : '';
+console.log(`Published nine evidence datasets, a ${Object.keys(identifiers).length}-gene identifier bridge, ${reverseRows.toLocaleString()} signed reverse cell rows (q < 0.05)${discoveryStatus}.`);

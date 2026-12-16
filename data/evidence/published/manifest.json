@@ -50242,6 +50242,36 @@
           "bytes": 5525
         }
       ]
+    },
+    {
+      "group": "discovery",
+      "file": "discovery.ndjson.gz",
+      "count": 4,
+      "uncompressedBytes": 7968865,
+      "bytes": 2342186,
+      "sha256": "35e26833303cffac743ccd696fbb873ff910bca223fc1c7e4e9c083ca142da0a",
+      "snapshots": [
+        {
+          "path": "discovery/expression_DescartesHuman.json",
+          "sha256": "412d6584b265067473b72f4dbcce515eab432dd3d0986ecb5a62ea8586f6eec8",
+          "bytes": 1362191
+        },
+        {
+          "path": "discovery/expression_HumanCellLandscape.json",
+          "sha256": "98d772d06917b7b2c2bddfea3c7b9a65d9ad4c4fb345c7144c816c923b76068e",
+          "bytes": 1796586
+        },
+        {
+          "path": "discovery/genes.json",
+          "sha256": "d6d30539d6ff706a6908bbbb3e4f55b9b94afd36971c99f43aedd66fd001a678",
+          "bytes": 2475590
+        },
+        {
+          "path": "discovery/hpoGenes.json",
+          "sha256": "05cdfd45568230db0269c490fc3c3bc5d8cb58c3ff582060bc88198c0d1bd2d1",
+          "bytes": 2334498
+        }
+      ]
     }
   ]
 }
