@@ -9,7 +9,7 @@ const destination = new URL('frontend/public/data/evidence/', root);
 mkdirSync(destination, { recursive: true });
 const bundleDir = new URL('data/evidence/published/', root);
 if (existsSync(new URL('manifest.json', bundleDir))) await restoreSnapshots(bundleDir, destination);
-for (const name of ['atlasIndex','genePhenotypes','hpoTerms','geneExpression','dosageEvidence','trialIndex','cellIndex']) {
+for (const name of ['atlasIndex','genePhenotypes','hpoTerms','geneExpression','dosageEvidence','trialIndex','cellIndex','therapyBenchmark']) {
   copyFileSync(new URL(name + '.json', source), new URL(name + '.json', destination));
 }
 copyFileSync(new URL('frontend/src/data/hpoSeverity.json', root), new URL('hpoSeverity.json', destination));
