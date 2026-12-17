@@ -561,6 +561,18 @@ class Audit:
         all_public_paths = sorted((PUBLIC / 'data/evidence').rglob('*.json'))
         for path in all_public_paths:
             role = 'cells' if path.parent.parent.name == 'cells' else path.parent.name
+            if role == 'evidence' and path.name in ('atlasSearch.json', 'atlasCheck.json'):
+                snapshot = json.loads(path.read_text())
+                if path.name == 'atlasSearch.json':
+                    actual = {item['id'] for item in snapshot['items']}
+                    expected = {k for k,v in data['hpoTerms.json']['terms'].items()
+                                if v.get('isPhenotypicAbnormality') and not v.get('obsolete')}
+                    self.check(actual == expected, 'Clinical search catalogue differs from ontology')
+                elif snapshot:
+                    self.check(len(snapshot) == data['scbasecountComparison.json']['primaryPortalComparison']['tested_hpo_terms'],
+                               'Incomplete sensitivity check')
+                self.counts['publicMetadataFiles'] += 1
+                continue
             if role == 'evidence' and path.name == 'hpoSeverity.json':
                 value = self.load(path, SEVERITY)
                 self.counts['publicMetadataFiles'] += 1

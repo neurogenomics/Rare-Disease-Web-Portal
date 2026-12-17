@@ -225,7 +225,7 @@ function HpoPicker({ value, hpoTerms, onSelect }) {
 
   return (
     <div className="disc-field">
-      <label htmlFor="disc-hpo-input">Phenotype (HPO term, optional for genome-wide)</label>
+      <label htmlFor="disc-hpo-input">Phenotype (HPO term, optional for all indexed genes)</label>
       <div className="disc-hpo-row">
         <input
           id="disc-hpo-input"
@@ -278,8 +278,10 @@ export default function DiscoveryPage() {
   const [hpoGenesData, setHpoGenesData] = useState(null);
   const [hpoTermsData, setHpoTermsData] = useState(null);
   const [atlasIndexData, setAtlasIndexData] = useState(null);
-  const [expressionData, setExpressionData] = useState(null);
-  const [associationRows, setAssociationRows] = useState([]);
+  const [expressionSnapshot, setExpressionData] = useState(null);
+  const expressionData = expressionSnapshot?.metadata?.atlas === query.atlas ? expressionSnapshot : null;
+  const [associations, setAssociations] = useState(null);
+  const associationRows = associations?.hpo_id === query.hpo ? associations.rows : null;
   const [loadingCore, setLoadingCore] = useState(true);
   const [loadingExpr, setLoadingExpr] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -287,7 +289,7 @@ export default function DiscoveryPage() {
   const [copyStatus, setCopyStatus] = useState('');
 
   useEffect(() => {
-    document.title = 'Rare Disease Celltyping Portal · Genome-wide Discovery';
+    document.title = 'Rare Disease Celltyping Portal · Gene Discovery';
   }, []);
 
   useEffect(() => {
@@ -337,18 +339,18 @@ export default function DiscoveryPage() {
     let active = true;
     const entry = query.hpo ? atlasIndexData?.phenotypes?.[query.hpo] : null;
     const assocFile = query.atlas === 'CellWeaver_scBaseCount' ? entry?.scbasecountFile : entry?.file;
-    if (!assocFile) {
-      setAssociationRows([]);
+    if (!assocFile || !entry.atlases[query.atlas]) {
+      setAssociations(null);
       return undefined;
     }
     fetchCachedJson(assocFile)
       .then(data => {
         if (!active) return;
-        setAssociationRows(Array.isArray(data?.rows) ? data.rows : []);
+        setAssociations(Array.isArray(data?.rows) ? data : null);
       })
       .catch(() => {
         if (!active) return;
-        setAssociationRows([]);
+        setAssociations(null);
       });
     return () => { active = false; };
   }, [query.hpo, query.atlas, atlasIndexData]);
@@ -431,12 +433,12 @@ export default function DiscoveryPage() {
   };
 
   const exportCsv = () => {
-    const slug = (query.hpo || 'genome-wide').replace(':', '_');
+    const slug = (query.hpo || 'indexed-genes').replace(':', '_');
     downloadData(`discovery-${slug}-${query.modalityId}.csv`, discoveryToCsv(result.rows, query), 'text/csv;charset=utf-8');
   };
 
   const exportJson = () => {
-    const slug = (query.hpo || 'genome-wide').replace(':', '_');
+    const slug = (query.hpo || 'indexed-genes').replace(':', '_');
     downloadData(`discovery-${slug}-${query.modalityId}.json`, discoveryToJson(result, genesData?.metadata?.counts || {}));
   };
 
@@ -469,14 +471,14 @@ export default function DiscoveryPage() {
         <Breadcrumb
           items={[
             { title: <Link to="/">Home</Link> },
-            { title: 'Genome-wide Discovery' },
+            { title: 'Gene Discovery' },
           ]}
         />
 
         <section className="disc-card disc-card--hero">
           <div className="disc-hero">
             <div>
-              <span className="disc-eyebrow">Genome-wide hypothesis builder · 3-state gate ledger</span>
+              <span className="disc-eyebrow">Phenotype and therapeutic target genes</span>
               <h1>Discovery Query Builder</h1>
               <p>
                 Filter across {genesData ? genesData.metadata.counts.totalGenes.toLocaleString() : '5,200+'} HPO and therapeutic-target genes by phenotype, single-cell atlas specificity, ClinVar germline variant class, canonical CDS cargo budget, curated mechanism, and ClinGen dosage sensitivity.
@@ -682,7 +684,7 @@ export default function DiscoveryPage() {
           {!loadingExpr && !expressionData && (
             <div className="disc-notice disc-notice--atlas" role="status">
               <strong>{query.atlas} expression snapshot unavailable:</strong>{' '}
-              Expression specificity matrix for {query.atlas} could not be loaded; phenotype, ClinVar, CDS cargo, mechanism, and ClinGen dosage gates continue to evaluate cleanly while the cell context gate remains unknown.
+              The cell context is unknown. Other filters still use the available gene evidence.
             </div>
           )}
 
@@ -692,6 +694,7 @@ export default function DiscoveryPage() {
                 <span>
                   Top positively associated <strong>{query.atlas}</strong> cells (<em>q</em> &lt; 0.05) for <strong>{query.hpo} · {hpoLabel}</strong>:
                 </span>
+                <Link to={'/compare?hpo='+query.hpo}>Compare all atlases →</Link>
                 {query.hpo === 'HP:0001638' && (
                   <button type="button" className="disc-small-btn" onClick={() => updateQuery({ hpo: 'HP:0005110' })}>
                     Switch to Atrial fibrillation (HP:0005110)
@@ -725,7 +728,9 @@ export default function DiscoveryPage() {
                   ))}
                 </div>
               ) : (
-                <p className="disc-meta-sub">No positively associated {query.atlas} cells at q &lt; 0.05 in published snapshot for {query.hpo}.</p>
+                <p className="disc-meta-sub">{associationRows && atlasIndexData?.phenotypes?.[query.hpo]?.atlases[query.atlas]
+                  ? 'No positive association at q < 0.05 in these rows.'
+                  : 'Association rows unavailable for this phenotype and atlas.'}</p>
               )}
             </div>
           )}
@@ -772,14 +777,14 @@ export default function DiscoveryPage() {
           {loadError ? (
             <div className="disc-notice" role="alert">Failed to load discovery snapshots: {loadError}</div>
           ) : loadingCore ? (
-            <p role="status">Loading genome-wide discovery index…</p>
+            <p role="status">Loading gene discovery index…</p>
           ) : (
             <>
               <div className="disc-results-head">
                 <div>
                   <h2>
                     {result.rows.length.toLocaleString()} gene{result.rows.length === 1 ? '' : 's'}
-                    {query.hpo ? ` · ${query.hpo} (${hpoLabel})` : ' · Genome-wide'}
+                    {query.hpo ? ` · ${query.hpo} (${hpoLabel})` : ' · All indexed genes'}
                   </h2>
                   <p className="disc-meta-sub">
                     Modality: <strong>{result.modality.label}</strong> · Lexicographic order: fewest contradicted gates → most supported gates → cell percentile → ClinVar P/LP count → CDS length → gene symbol.
@@ -1104,7 +1109,7 @@ export default function DiscoveryPage() {
               <h3>Reciprocal Context-Preserving Links</h3>
               {!selectedRow.inPanel && (
                 <p className="disc-meta-sub" style={{ marginBottom: 8 }}>
-                  {selectedRow.gene} is outside the 103-gene curated Evidence Workbench panel; genome-wide explorer and external NCBI/ClinVar links remain available below.
+                  {selectedRow.gene} is outside the 103-gene curated Evidence Workbench panel; gene explorer and external NCBI/ClinVar links remain available below.
                 </p>
               )}
               <div className="disc-link-grid">

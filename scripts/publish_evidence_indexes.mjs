@@ -1,3 +1,4 @@
+import { publishComparison } from './publish_comparison.mjs';
 // Large indexes are fetched as data, so they do not inflate the executable bundle.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { existsSync } from 'node:fs';
@@ -35,6 +36,7 @@ for (const symbol of Object.keys(associations.genes)) {
 }
 writeFileSync(new URL('geneIdentifiers.json', source), JSON.stringify(identifiers) + '\n');
 copyFileSync(new URL('geneIdentifiers.json', source), new URL('geneIdentifiers.json', destination));
+publishComparison(destination, new URL('data/evidence/raw/sensitivity.json', root));
 const reverseRows = publishCellSnapshots(destination);
 const discoveryStatus = existsSync(new URL('discovery/genes.json', destination))
   ? ' and genome-wide discovery snapshots'
