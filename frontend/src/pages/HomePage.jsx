@@ -6,7 +6,6 @@ import {
     KeyboardArrowDown,
     CircleOutlined,
     Circle,
-    SearchOutlined,
 } from "@mui/icons-material";
 import {
     FaChartBar,
@@ -18,7 +17,9 @@ import {
 } from "react-icons/fa";
 import { BsFileEarmarkMedicalFill } from "react-icons/bs";
 import { MdBiotech } from "react-icons/md";
-import { useNavigate } from "react-router-dom";
+import { useCatalogue } from "../lib/useCatalogue";
+import AtlasSearch from "../components/AtlasSearch";
+import { Link, useNavigate } from "react-router-dom";
 import ExamplesSection from "../components/HomeExamples";
 
 const { Content } = Layout;
@@ -61,7 +62,7 @@ const searchOptions = [
         title: "Discovery Queries",
         icon: <FaCompass />,
         description:
-            "Genome-wide LoF, cell-type specificity, ClinGen dosage, and single-AAV replacement queries",
+            "HPO gene panel, LoF, cell-type specificity, ClinGen dosage, and single-AAV replacement queries",
         path: "/discover",
     },
     {
@@ -69,7 +70,7 @@ const searchOptions = [
         title: "Therapy & VUS Benchmark",
         icon: <FaChartBar />,
         description:
-            "Status-blind clinical trial enrichment and prospective temporal/GenCC/burden VUS validation",
+            "Status-blind clinical trial enrichment and gene-level hold-out and negative controls",
         path: "/benchmark",
     },
     {
@@ -92,6 +93,7 @@ const searchOptions = [
 
 export default function HomePage() {
     const navigate = useNavigate();
+    const catalogue = useCatalogue();
 
     const refIntro = useRef(null);
     const refSearch = useRef(null);
@@ -136,7 +138,7 @@ export default function HomePage() {
     }, []);
 
     function scrollIndicator() {
-        const labels = ["Overview", "Portal Pillars", "Examples"];
+        const labels = ["Overview", "Tools", "Examples"];
         return (
             <div
                 className="z-10 fixed hidden sm:flex flex-col gap-2 right-4 md:right-7 top-1/2 -translate-y-1/2 text-purple-200"
@@ -176,114 +178,25 @@ export default function HomePage() {
                 </div>
                 {scrollIndicator()}
                 <Content
-                    className="text-purple-50 z-10 relative w-full h-screen overflow-y-auto overflow-x-hidden scroll-smooth md:snap-y md:snap-mandatory"
+                    className="text-purple-50 z-10 relative w-full h-screen overflow-y-auto overflow-x-hidden scroll-smooth md:snap-y md:snap-proximity"
                     style={{ scrollbarWidth: "none" }}
                 >
                     <section
                         ref={refIntro}
                         className="home-snap-section min-h-screen flex flex-col justify-center px-4 sm:px-8 lg:px-16 pt-20 pb-10 md:max-w-3xl lg:max-w-4xl md:snap-center md:snap-always"
                     >
-                        <div
-                            id="intro"
-                            className="backdrop-blur-sm bg-black/35 p-5 sm:p-8 rounded-xl shadow-2xl border border-purple-400/20"
-                        >
-                            <div className="font-mono text-purple-50">
-                                <span className="inline-block text-xs uppercase tracking-widest text-purple-200 bg-purple-500/20 border border-purple-400/30 rounded-full px-3 py-1 mb-3">
-                                    Single-Cell Rare Disease &amp; Therapeutic Evidence Portal
-                                </span>
-                                <h1 className="text-2xl sm:text-3xl lg:text-5xl font-bold tracking-tight">
-                                    <span className="bg-clip-text text-transparent bg-gradient-to-r from-purple-300 to-indigo-300">
-                                        A Comprehensive Browser for
-                                    </span>
-                                </h1>
-                                <h2 className="text-lg sm:text-xl lg:text-3xl font-semibold mt-2 mb-4 lg:mb-6 leading-tight text-purple-50">
-                                    Uncovering Disease, Gene and Cell Type
-                                    Associations
-                                </h2>
+                        <div id="intro" className="atlas-intro">
+                            <p className="atlas-kicker">Rare disease genomics</p>
+                            <h1>Which cells link<br/> <span>genes to traits?</span></h1>
+                            <p>Start with a phenotype. Compare the strongest signals across three single-cell atlases, then follow the genes into variant and treatment evidence.</p>
+                            <AtlasSearch catalogue={catalogue}/>
+                            <div className="atlas-examples">
+                                <Link to="/compare?hpo=HP:0001638">Cardiomyopathy</Link>
+                                <Link to="/compare?hpo=HP:0000556">Retinal dystrophy</Link>
+                                <Link to="/compare?hpo=HP:0005110">Atrial fibrillation</Link>
                             </div>
-
-                            <div className="space-y-3 lg:space-y-4 text-sm sm:text-base lg:text-lg text-purple-50/95">
-                                <p className="leading-relaxed">
-                                    Welcome to the{" "}
-                                    <span className="text-purple-300 font-medium">
-                                        Rare Disease Web Portal
-                                    </span>
-                                    , an integrated platform connecting rare
-                                    diseases, genes, ClinVar variants, single-cell
-                                    atlases, and empirical therapeutic evidence.
-                                </p>
-
-                                <p className="leading-relaxed">
-                                    Our portal maps{" "}
-                                    <span className="text-purple-300 font-medium">
-                                        1,427 cell populations across 3 atlases
-                                    </span>{" "}
-                                    (77 DescartesHuman + 124 HumanCellLandscape +{" "}
-                                    <span className="text-purple-300 font-medium">
-                                        1,226 CellWeaver scBaseCount
-                                    </span>{" "}
-                                    whole-body populations) across{" "}
-                                    <span className="text-purple-300 font-medium">
-                                        10,362 cell-typed phenotypes
-                                    </span>
-                                    ,{" "}
-                                    <span className="text-purple-300 font-medium">
-                                        8,628 rare diseases
-                                    </span>
-                                    , and{" "}
-                                    <span className="text-purple-300 font-medium">
-                                        5,285 indexed HPO genes
-                                    </span>
-                                    .
-                                </p>
-
-                                <p className="leading-relaxed">
-                                    Run genome-wide discovery queries across{" "}
-                                    <span className="text-purple-300 font-medium">
-                                        22 therapeutic modalities
-                                    </span>
-                                    , inspect{" "}
-                                    <span className="text-purple-300 font-medium">
-                                        86 curated clinical treatments
-                                    </span>
-                                    , and audit status-blind trial and prospective
-                                    VUS validation benchmarks.
-                                </p>
-                            </div>
-
-                            <div className="flex flex-col sm:flex-row gap-3 sm:gap-5 mt-6 lg:mt-8">
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        refSearch.current?.scrollIntoView({
-                                            behavior: "smooth",
-                                        })
-                                    }
-                                    className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold py-3 px-6 flex-grow rounded-lg transition-all duration-200 transform hover:scale-[1.02] shadow-lg flex items-center justify-center"
-                                >
-                                    <span>
-                                        Start Searching{" "}
-                                        <SearchOutlined
-                                            className="-mr-1 ml-1 -mt-[1px]"
-                                            fontSize="small"
-                                        />
-                                    </span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        refExplore.current?.scrollIntoView({
-                                            behavior: "smooth",
-                                        })
-                                    }
-                                    className="bg-purple-950/60 hover:bg-purple-900/70 border border-purple-400/35 text-purple-100 font-bold py-3 px-6 sm:px-8 rounded-lg transition-all duration-200 transform hover:scale-[1.02] shadow-lg flex items-center justify-center"
-                                >
-                                    <span>
-                                        View Examples{" "}
-                                        <KeyboardArrowDown className="-mr-1 -mt-0.5" />
-                                    </span>
-                                </button>
-                            </div>
+                            <Link className="atlas-new" to="/compare">Explore what scBaseCount adds →</Link>
+                            <button onClick={() => refSearch.current?.scrollIntoView()}>All tools <KeyboardArrowDown/></button>
                         </div>
                     </section>
 
@@ -293,12 +206,10 @@ export default function HomePage() {
                     >
                         <div className="backdrop-blur-sm bg-black/35 p-5 sm:p-7 rounded-xl shadow-2xl border border-purple-400/20 w-full">
                             <div className="text-2xl lg:text-4xl font-semibold mt-1 mb-1 leading-tight bg-clip-text text-transparent bg-gradient-to-r from-purple-300 to-indigo-300">
-                                Search &amp; Workbench Pillars
+                                Explore the portal
                             </div>
                             <div className="mb-4 text-sm sm:text-base text-purple-100/90">
-                                All 8 biological explorers, discovery queries,
-                                benchmarks, and curated evidence tools — one
-                                click away
+                                Follow a phenotype, cell or gene into the evidence.
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
                                 {searchOptions.map((item) => (

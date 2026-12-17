@@ -4,6 +4,7 @@ import HomePage from "./pages/HomePage";
 import { Button, ConfigProvider, Layout, Result } from 'antd';
 import CustomHeader from './components/utilities/Header';
 import CustomFooter from './components/utilities/Footer';
+const ComparePage = lazy(() => import('./pages/ComparePage'));
 const PhenotypePage = lazy(() => import('./pages/PhenotypePage'));
 const CelltypePage = lazy(() => import('./pages/CelltypePage'));
 const GenePage = lazy(() => import('./pages/GenePage'));
@@ -39,6 +40,7 @@ function App() {
             <Suspense fallback={<Layout style={{minHeight:'100vh'}}><CustomHeader /><Layout.Content style={{padding:24}}><p role="status">Loading portal page…</p></Layout.Content><CustomFooter /></Layout>}>
             <Routes>
                 <Route path="/" element={<HomePage />} />
+                <Route path="/compare" element={<ComparePage />} />
                 <Route path="/phenotype" element={<ExplorerRoute Page={PhenotypePage} />} />
                 <Route path="/celltype" element={<ExplorerRoute Page={CelltypePage} />} />
                 <Route path="/gene" element={<ExplorerRoute Page={GenePage} />} />
