@@ -35,10 +35,12 @@ export function cellSnapshotFilename(cell) {
 }
 
 export function atlasTermAvailability(entry, atlas) {
-  const source = entry?.atlases?.[normalizeAtlas(atlas)];
+  const normalized = normalizeAtlas(atlas);
+  const source = entry?.atlases?.[normalized];
   if (!source) return null;
   if ((source.positiveSignificant || 0) + (source.negativeSignificant || 0) + (source.zeroDirectionSignificant || 0) + (source.unknownDirectionSignificant || 0) > 0) return true;
-  return entry.coverage === 'all_tested_rows' && source.testedRows > 0 ? false : null;
+  const coverage = normalized === 'CellWeaver_scBaseCount' ? entry.scbasecountCoverage : entry.coverage;
+  return coverage === 'all_tested_rows' && source.testedRows > 0 ? false : null;
 }
 
 export function legacyCellRow(row, hpoId, terms = {}, severity = {}) {
@@ -58,9 +60,6 @@ export function legacyCellRow(row, hpoId, terms = {}, severity = {}) {
 
 function knownAtlas(atlas, cells) {
   if (!Object.hasOwn(cells, atlas)) {
-    if (atlas === 'CellWeaver_scBaseCount') {
-      throw new SnapshotUnavailable('Atlas CellWeaver_scBaseCount (1,226 organ × fine cell-type populations across 26.1M cells) is pre-wired in the UI and awaiting Phase 2 snapshot publication.');
-    }
     throw new SnapshotUnavailable(`Atlas ${atlas} is not in the published snapshots.`);
   }
 }
@@ -169,12 +168,26 @@ export function createSnapshotPortal(loadJson) {
         if (!entry) { if (params.get('dry_run') === 'true') return null; throw new SnapshotUnavailable(`HPO term ${hpoId} has no published atlas snapshot.`); }
         if (params.get('dry_run') === 'true') return atlasTermAvailability(entry, atlas);
         if (path === '/api/cellByHpoid1' && !entry.atlases[atlas]) throw new SnapshotUnavailable(`Atlas ${atlas} was not recorded for HPO term ${hpoId}.`);
-        if (!entry.file) throw new SnapshotUnavailable(`HPO term ${hpoId} has no retained atlas rows to inspect.`);
-        const [source, { terms }, severity] = await Promise.all([load(entry.file), context(), severityMap()]);
-        return source.rows.filter(row => path === '/api/cellByHpoid' || row.atlas === atlas).map(row => ({ ...legacyCellRow(row, hpoId, terms, severity), snapshot_coverage: source._metadata.coverage }));
+        if (path === '/api/cellByHpoid1' && atlas === 'CellWeaver_scBaseCount') {
+          if (!entry.scbasecountFile) throw new SnapshotUnavailable(`HPO term ${hpoId} has no retained CellWeaver_scBaseCount rows to inspect.`);
+          const [source, { terms }, severity] = await Promise.all([load(entry.scbasecountFile), context(), severityMap()]);
+          return source.rows.filter(row => row.atlas === atlas).map(row => ({ ...legacyCellRow(row, hpoId, terms, severity), snapshot_coverage: source._metadata.coverage }));
+        }
+        if (path === '/api/cellByHpoid1') {
+          if (!entry.file) throw new SnapshotUnavailable(`HPO term ${hpoId} has no retained atlas rows to inspect.`);
+          const [source, { terms }, severity] = await Promise.all([load(entry.file), context(), severityMap()]);
+          return source.rows.filter(row => row.atlas === atlas).map(row => ({ ...legacyCellRow(row, hpoId, terms, severity), snapshot_coverage: source._metadata.coverage }));
+        }
+        const files = [entry.file, entry.scbasecountFile].filter(Boolean);
+        if (!files.length) throw new SnapshotUnavailable(`HPO term ${hpoId} has no retained atlas rows to inspect.`);
+        const [{ terms }, severity, ...sources] = await Promise.all([context(), severityMap(), ...files.map(file => load(file))]);
+        return sources.flatMap(source => (source.rows || []).map(row => ({ ...legacyCellRow(row, hpoId, terms, severity), snapshot_coverage: source._metadata.coverage })));
       }
       if (path === '/api/cell') return cellRows(atlas, params.get('celltype_name'), Number(params.get('q')));
       if ((match = path.match(/^\/gene(1?)\/(.+)\/(DescartesHuman|HumanCellLandscape|CellWeaver_scBaseCount|DH|HCL|CW|SCBC)$/))) return expression(match[2], normalizeAtlas(match[3]), match[1] === '1');
+      if (path === '/api/severity-scores') {
+        return (await index('hpoSeverity')).map(row => row.severity_score).filter(v => typeof v === 'number' && Number.isFinite(v));
+      }
       if ((match = path.match(/^\/api\/hpo-definitionNew\/(HP:\d{7})$/))) {
         const record = (await severityMap())[match[1]];
         if (!record) throw new SnapshotUnavailable(`Legacy severity record for ${match[1]} is unavailable.`);

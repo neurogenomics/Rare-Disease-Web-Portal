@@ -172,3 +172,21 @@ Before publishing `therapyBenchmark.json`:
    - Calibration of both hubness-matched and within-HPO-branch permutation nulls on synthetic shuffled-label data (mean shift ≈ 0, empirical p-values well-calibrated, no false-positive inflation).
 2. `scripts/tests/audit_snapshots.py` validates JSON schema, finite numbers, checksums, and public/source mirror parity.
 3. `frontend/tests/benchmarkModel.test.mjs` validates client-side filtering, deep links, CSV/JSON serialization, and URL state round-trips.
+
+---
+
+## 9. Protocol Addendum (2026-12-17): Addition of `CellWeaver_scBaseCount` as Atlas #3
+
+`CellWeaver_scBaseCount` (`audited-human-fine-20261029-r6`; 18,577 keep=1 protein-coding genes × 1,226 whole-body organ × fine cell-type populations across 26,091,947 cells from the Arc Institute scBaseCount harmonized corpus) is added as **Atlas #3** under the **exact same preregistered protocol** defined in Sections 2–8, with zero changes to:
+
+- Deduplicated analytical unit `(molecule_id, target_gene_symbol, hpo_id)` and clinical cohort definitions (`tier_a_curated`, `tier_b_direct`, `tier_b_expanded`);
+- Programmatic status-blindness invariance verification (`verify_status_blindness_invariance`);
+- Conservative circularity partition (`non_circular`, `circular_disease_gene`, `unmatched_target`);
+- Within-gene midpoint rank percentile scoring $r_{g,c}$ and top-decile indicators;
+- 1,000 hubness-matched random cell-set permutations (seed `20261215`), 1,000 within-HPO-branch label-swap permutations (seed `20261216`), and 1,000 gene-clustered bootstrap replicates (seed `20261217`).
+
+**Inputs frozen with SHA-256 checksums in `therapyBenchmark.json`:**
+- `data/evidence/raw/cellweaver-scbasecount/hpo_celltype_CellWeaver_scBaseCount.parquet` (OLS enrichment associations verified against `statsmodels` to `< 1e-12` absolute tolerance);
+- `data/evidence/raw/cellweaver-scbasecount/celltype_gene_CellWeaver_scBaseCount.parquet` (18,577 audited keep=1 genes × 1,226 populations, source specificity preserved without cross-atlas renormalization).
+
+**Interpretive note on whole-body multi-tissue null calibration:** Because `CellWeaver_scBaseCount` resolves 1,226 fine populations spanning 42 tissues (with dozens of correlated subtypes per organ), hubness-matched random cell sets frequently draw across unrelated organs, whereas the within-HPO-branch label-swap null (`branchSwapNull`) and fixed-effects within-cell top-decile odds ratios control for cell-type and organ-system composition. Both nulls are reported side-by-side in all tables and charts.

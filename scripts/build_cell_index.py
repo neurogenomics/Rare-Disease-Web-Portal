@@ -13,20 +13,23 @@ def build_index(atlas_index, public_dir):
     cells = {}
     threshold = atlas_index['_metadata']['qThreshold']
     for hpo_id, item in atlas_index['phenotypes'].items():
-        if not item.get('file'):
-            continue
-        path = public_dir / 'associations' / Path(item['file']).name
-        snapshot = json.loads(path.read_text())
-        if snapshot['hpo_id'] != hpo_id:
-            raise ValueError('Atlas filename/HPO mismatch')
-        for row in snapshot['rows']:
-            q, estimate = row.get('q'), row.get('estimate')
-            if (not isinstance(q, (int, float)) or isinstance(q, bool) or not math.isfinite(q) or not 0 <= q < threshold
-                    or not isinstance(estimate, (int, float)) or isinstance(estimate, bool) or not math.isfinite(estimate) or estimate == 0):
-                continue
-            key = 'positiveHpoIds' if estimate > 0 else 'negativeHpoIds'
-            cell = cells.setdefault(row['atlas'], {}).setdefault(row['cell'], {'positiveHpoIds': set(), 'negativeHpoIds': set()})
-            cell[key].add(hpo_id)
+        sources = []
+        if item.get('file'):
+            sources.append(public_dir / 'associations' / Path(item['file']).name)
+        if item.get('scbasecountFile'):
+            sources.append(public_dir / 'scbasecount' / Path(item['scbasecountFile']).name)
+        for path in sources:
+            snapshot = json.loads(path.read_text())
+            if snapshot['hpo_id'] != hpo_id:
+                raise ValueError('Atlas filename/HPO mismatch')
+            for row in snapshot['rows']:
+                q, estimate = row.get('q'), row.get('estimate')
+                if (not isinstance(q, (int, float)) or isinstance(q, bool) or not math.isfinite(q) or not 0 <= q < threshold
+                        or not isinstance(estimate, (int, float)) or isinstance(estimate, bool) or not math.isfinite(estimate) or estimate == 0):
+                    continue
+                key = 'positiveHpoIds' if estimate > 0 else 'negativeHpoIds'
+                cell = cells.setdefault(row['atlas'], {}).setdefault(row['cell'], {'positiveHpoIds': set(), 'negativeHpoIds': set()})
+                cell[key].add(hpo_id)
     for by_cell in cells.values():
         for cell in by_cell.values():
             for direction, ids in cell.items():

@@ -213,11 +213,17 @@ test('new indication genes preserve exact disease routes, while ligand targets n
   assert.deepEqual((await portal.request('/api/network/annotation/INHBA')).diseases, []);
 });
 
-test('pre-wired CellWeaver_scBaseCount atlas normalizes aliases and reports SnapshotUnavailable gracefully before Phase 2 publication', async () => {
-  assert.equal(cellSnapshotPath('CW', 'Brain__Microglia'), '/data/evidence/cells/CellWeaver_scBaseCount/cell-427261696e5f5f4d6963726f676c6961.json');
-  const next = new URL(updatedExplorerUrl('/phenotype', '?jump=HP:0001250&atlas=DescartesHuman', { db_type: 'CW' }), 'http://portal.test');
+test('CellWeaver_scBaseCount atlas normalizes aliases and serves live published HPO, cell, and gene snapshots', async () => {
+  assert.equal(cellSnapshotPath('CW', 'Heart: Ventricular cardiomyocyte'), '/data/evidence/cells/CellWeaver_scBaseCount/cell-48656172743a2056656e74726963756c61722063617264696f6d796f63797465.json');
+  const next = new URL(updatedExplorerUrl('/phenotype', '?jump=HP:0001638&atlas=DescartesHuman', { db_type: 'CW' }), 'http://portal.test');
   assert.equal(next.searchParams.get('atlas'), 'CellWeaver_scBaseCount');
-  const portal = adapter();
-  await assert.rejects(portal.request('/api/cell/type?db_type=CellWeaver_scBaseCount'), SnapshotUnavailable);
-  await assert.rejects(portal.request('/gene/SCN1A/CellWeaver_scBaseCount'), SnapshotUnavailable);
+  const portal = createSnapshotPortal(path => readFile(new URL(`../public${path}`, import.meta.url), 'utf8').then(JSON.parse));
+  const cells = await portal.request('/api/cell/type?db_type=CellWeaver_scBaseCount');
+  assert.equal(cells.length, 1226);
+  const cardio = await portal.request('/api/cellByHpoid1?hpo_id=HP:0001638&db_type=CellWeaver_scBaseCount');
+  assert.ok(cardio.some(row => row.celltype_name === 'Heart: Ventricular cardiomyocyte' && row.direction === 'positive'));
+  const reverse = await portal.request('/api/cell?celltype_name=Heart%3A%20Ventricular%20cardiomyocyte&q=0.05&db_type=CW');
+  assert.ok(reverse.some(row => row.hpo_id === 'HP:0001638'));
+  const expr = await portal.request('/gene/SCN1A/CellWeaver_scBaseCount');
+  assert.equal(expr.length, 1226);
 });

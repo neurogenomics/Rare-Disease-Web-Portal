@@ -33,7 +33,8 @@ from scipy.stats import rankdata
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "frontend/src/data/evidence"
 PUBLIC_DIR = ROOT / "frontend/public/data/evidence"
-ATLASES = ("DescartesHuman", "HumanCellLandscape")
+ATLASES = ("DescartesHuman", "HumanCellLandscape", "CellWeaver_scBaseCount")
+SCBASECOUNT_ATLAS = "CellWeaver_scBaseCount"
 
 OUTCOME_COLUMNS = frozenset({
     "regulatoryStatus",
@@ -1414,6 +1415,274 @@ def attach_fdr_to_strata(strata_dict: dict[str, dict[str, Any]]) -> None:
                 strata_dict[k][null_key]["qBh"] = q_val
 
 
+def evaluate_cohort_strata_batched(
+    strata_tasks: list[tuple[str, str, str | None, str | None, list[dict[str, Any]], bool]],
+    atlas_data: dict[str, Any],
+    n_perms: int = 1000,
+    seed_hub: int = 20261215,
+    seed_branch: int = 20261216,
+    seed_boot: int = 20261217,
+    min_eval_for_perms: int = 5,
+) -> list[dict[str, Any]]:
+    """Exact cohort-batched evaluator for large atlases (e.g. 1,226-population CellWeaver_scBaseCount).
+
+    Draws each unique HPO's hubness-matched cell set C_t^(b) and each organ branch's
+    without-replacement HPO swap mapping once per replicate b in 0..n_perms-1, then
+    accumulates exact sums simultaneously across all active strata containing that HPO.
+    Mathematically identical marginal distribution to evaluate_stratum for every stratum,
+    ~50x faster on >1,000-cell atlases.
+    """
+    rank_pct = atlas_data["rankPct"]
+    top10_mat = atlas_data["top10Mat"]
+    gene_to_idx = atlas_data["geneToIdx"]
+    hpo_pos = atlas_data["hpoPositiveCells"]
+    hpo_top = atlas_data["hpoTopCell"]
+    hub_strata = atlas_data["hubnessStrata"]
+    stratum_cells = atlas_data["stratumCells"]
+    branch_pools = atlas_data["branchPools"]
+    n_cells = len(atlas_data["cells"])
+
+    n_strata = len(strata_tasks)
+    summaries: list[dict[str, Any]] = []
+    boot_cache: list[tuple[int, float, float, float, np.ndarray, np.ndarray, np.ndarray] | None] = [None] * n_strata
+    # hpo_id -> list of (stratum_idx, gene_indices_array)
+    hpo_stratum_genes: dict[str, list[tuple[int, np.ndarray]]] = defaultdict(list)
+    hpo_branch_map: dict[str, str] = {}
+    active_strata_n_eval = np.zeros(n_strata, dtype=np.int32)
+
+    for s_idx, (_, _, _, _, scored_units, _) in enumerate(strata_tasks):
+        circ_counts = Counter(u["circularityClass"] for u in scored_units)
+        total = len(scored_units)
+        unmatched = circ_counts["unmatched_target"]
+        in_atlas = total - unmatched
+        evaluated = [u for u in scored_units if u["evaluated"]]
+        n_eval = len(evaluated)
+        no_sig_cells = in_atlas - n_eval
+        summary: dict[str, Any] = {
+            "denominators": {
+                "totalUnits": total,
+                "unmatchedTargetUnits": unmatched,
+                "inAtlasUnits": in_atlas,
+                "noSignificantCellsUnits": no_sig_cells,
+                "evaluatedUnits": n_eval,
+                "uniqueMolecules": len({u["moleculeId"] for u in evaluated}),
+                "uniqueTargets": len({u["targetGene"] for u in evaluated}),
+                "uniqueHpos": len({u["hpoId"] for u in evaluated}),
+                "circularityCounts": {
+                    "non_circular": circ_counts["non_circular"],
+                    "circular_disease_gene": circ_counts["circular_disease_gene"],
+                    "unmatched_target": circ_counts["unmatched_target"],
+                },
+            },
+            "observed": None,
+            "hubnessNull": None,
+            "branchSwapNull": None,
+            "nPermutations": n_perms,
+        }
+        summaries.append(summary)
+        if n_eval == 0:
+            continue
+
+        obs_scores = np.array([u["meanSpecificityPct"] for u in evaluated], dtype=np.float64)
+        obs_top_hits = np.array([1.0 if u["topCellTopDecile"] else 0.0 for u in evaluated], dtype=np.float64)
+        obs_set_top10 = np.array([u["setTopDecileFraction"] for u in evaluated], dtype=np.float64)
+        obs_mean = float(obs_scores.mean())
+        obs_median = float(np.median(obs_scores))
+        obs_top_rate = float(obs_top_hits.mean())
+        obs_set_top10_rate = float(obs_set_top10.mean())
+
+        gene_groups: dict[str, list[int]] = defaultdict(list)
+        for idx, u in enumerate(evaluated):
+            gene_groups[u["targetGene"]].append(idx)
+        gene_keys = sorted(gene_groups.keys())
+        g_count = len(gene_keys)
+        g_sum_s = np.array([obs_scores[gene_groups[g]].sum() for g in gene_keys], dtype=np.float64)
+        g_sum_h = np.array([obs_top_hits[gene_groups[g]].sum() for g in gene_keys], dtype=np.float64)
+        g_sum_f = np.array([obs_set_top10[gene_groups[g]].sum() for g in gene_keys], dtype=np.float64)
+        g_n = np.array([len(gene_groups[g]) for g in gene_keys], dtype=np.float64)
+
+        rng_boot = np.random.default_rng(seed_boot)
+        boot_n_reps = 1000
+        if g_count >= 2:
+            draws = rng_boot.integers(0, g_count, size=(boot_n_reps, g_count))
+            denom_b = g_n[draws].sum(axis=1)
+            boot_means = g_sum_s[draws].sum(axis=1) / denom_b
+            boot_top_rates = g_sum_h[draws].sum(axis=1) / denom_b
+            boot_set_rates = g_sum_f[draws].sum(axis=1) / denom_b
+            mean_ci = [round(float(np.quantile(boot_means, 0.025)), 6), round(float(np.quantile(boot_means, 0.975)), 6)]
+            top_ci = [round(float(np.quantile(boot_top_rates, 0.025)), 6), round(float(np.quantile(boot_top_rates, 0.975)), 6)]
+        else:
+            boot_means = np.full(boot_n_reps, obs_mean)
+            boot_top_rates = np.full(boot_n_reps, obs_top_rate)
+            boot_set_rates = np.full(boot_n_reps, obs_set_top10_rate)
+            mean_ci = [round(obs_mean, 6), round(obs_mean, 6)]
+            top_ci = [round(obs_top_rate, 6), round(obs_top_rate, 6)]
+
+        summary["observed"] = {
+            "meanSpecificityPct": round(obs_mean, 6),
+            "medianSpecificityPct": round(obs_median, 6),
+            "meanSpecificityCi95": mean_ci,
+            "shiftVsUniform05": round(obs_mean - 0.5, 6),
+            "topCellTopDecileRate": round(obs_top_rate, 6),
+            "topCellTopDecileCount": int(obs_top_hits.sum()),
+            "topCellTopDecileCi95": top_ci,
+            "setTopDecileRate": round(obs_set_top10_rate, 6),
+        }
+        if n_eval < min_eval_for_perms:
+            continue
+
+        active_strata_n_eval[s_idx] = n_eval
+        boot_cache[s_idx] = (n_eval, obs_mean, obs_top_rate, obs_set_top10_rate, boot_means, boot_top_rates, boot_set_rates)
+        by_hpo: dict[str, list[int]] = defaultdict(list)
+        for u in evaluated:
+            h_id = u["hpoId"]
+            by_hpo[h_id].append(gene_to_idx[u["targetGene"]])
+            if h_id not in hpo_branch_map:
+                hpo_branch_map[h_id] = u["hpoBranchId"]
+        for h_id, g_list in by_hpo.items():
+            hpo_stratum_genes[h_id].append((s_idx, np.array(g_list, dtype=np.int32)))
+
+    if not hpo_stratum_genes:
+        return summaries
+
+    hub_perm_means = np.zeros((n_strata, n_perms), dtype=np.float64)
+    hub_perm_top = np.zeros((n_strata, n_perms), dtype=np.float64)
+    hub_perm_set_top10 = np.zeros((n_strata, n_perms), dtype=np.float64)
+    branch_perm_means = np.zeros((n_strata, n_perms), dtype=np.float64)
+    branch_perm_top = np.zeros((n_strata, n_perms), dtype=np.float64)
+    branch_perm_set_top10 = np.zeros((n_strata, n_perms), dtype=np.float64)
+
+    # --- NULL (a): Hubness-matched random cell sets (drawn ONCE per unique HPO) ---
+    rng_hub = np.random.default_rng(seed_hub)
+    uniq_hpos = sorted(hpo_stratum_genes.keys())
+    for h_id in uniq_hpos:
+        entries = hpo_stratum_genes[h_id]
+        s_ids = [e[0] for e in entries]
+        w_h = np.vstack([rank_pct[e[1]].sum(axis=0) for e in entries])
+        wt_h = np.vstack([top10_mat[e[1]].sum(axis=0) for e in entries])
+        c_arr = hpo_pos[h_id]
+        inv_size = 1.0 / float(len(c_arr))
+        s_cnt = sorted(Counter(int(hub_strata[c]) for c in c_arr).items())
+
+        for st_id, cnt in s_cnt:
+            pool = stratum_cells[st_id]
+            pool_len = len(pool)
+            if cnt == pool_len:
+                hub_perm_means[s_ids] += (w_h[:, pool].sum(axis=1) * inv_size)[:, None]
+                hub_perm_set_top10[s_ids] += (wt_h[:, pool].sum(axis=1) * inv_size)[:, None]
+            elif cnt == 1:
+                picks = pool[rng_hub.integers(0, pool_len, size=n_perms)]
+                hub_perm_means[s_ids] += w_h[:, picks] * inv_size
+                hub_perm_set_top10[s_ids] += wt_h[:, picks] * inv_size
+            else:
+                keys = rng_hub.random((n_perms, pool_len), dtype=np.float32)
+                chosen_pos = np.argpartition(keys, cnt - 1, axis=1)[:, :cnt]
+                chosen_cells = pool[chosen_pos]  # (n_perms, cnt)
+                hub_perm_means[s_ids] += w_h[:, chosen_cells].sum(axis=2) * inv_size
+                hub_perm_set_top10[s_ids] += wt_h[:, chosen_cells].sum(axis=2) * inv_size
+        top_pool = stratum_cells[int(hub_strata[hpo_top[h_id][0]])]
+        top_picks = top_pool[rng_hub.integers(0, len(top_pool), size=n_perms)]
+        hub_perm_top[s_ids] += wt_h[:, top_picks]
+
+    # --- NULL (b): Within-HPO-branch label swaps (drawn ONCE per branch) ---
+    rng_branch = np.random.default_rng(seed_branch)
+    hpos_by_branch: dict[str, list[str]] = defaultdict(list)
+    for h_id in uniq_hpos:
+        hpos_by_branch[hpo_branch_map[h_id]].append(h_id)
+
+    all_pos_hpos = sorted(hpo_pos.keys())
+    for b_id, h_list in sorted(hpos_by_branch.items()):
+        pool_hpos = branch_pools.get(b_id, [])
+        if len(pool_hpos) < len(h_list):
+            pool_hpos = all_pos_hpos
+        p_len = len(pool_hpos)
+        k_len = len(h_list)
+
+        c_pool = np.zeros((p_len, n_cells), dtype=np.float64)
+        top_pool_idx = np.zeros(p_len, dtype=np.int32)
+        for p_i, ph_id in enumerate(pool_hpos):
+            cells_p = hpo_pos[ph_id]
+            c_pool[p_i, cells_p] = 1.0 / float(len(cells_p))
+            top_pool_idx[p_i] = hpo_top[ph_id][0]
+        c_pool_t = c_pool.T  # (n_cells, p_len)
+
+        perms = np.empty((n_perms, k_len), dtype=np.int32)
+        for b in range(n_perms):
+            perms[b] = rng_branch.choice(p_len, size=k_len, replace=False)
+
+        for pos, h_id in enumerate(h_list):
+            entries = hpo_stratum_genes[h_id]
+            s_ids = [e[0] for e in entries]
+            w_h = np.vstack([rank_pct[e[1]].sum(axis=0) for e in entries])
+            wt_h = np.vstack([top10_mat[e[1]].sum(axis=0) for e in entries])
+            targets = perms[:, pos]
+            score_row = w_h @ c_pool_t
+            set_top10_row = wt_h @ c_pool_t
+            top_row = wt_h[:, top_pool_idx]
+            branch_perm_means[s_ids] += score_row[:, targets]
+            branch_perm_set_top10[s_ids] += set_top10_row[:, targets]
+            branch_perm_top[s_ids] += top_row[:, targets]
+
+    # Summarize each active stratum
+    boot_n_reps = 1000
+    for s_idx, info in enumerate(boot_cache):
+        if info is None:
+            continue
+        n_eval, obs_mean, obs_top_rate, obs_set_top10_rate, boot_means, boot_top_rates, boot_set_rates = info
+        inc_hist = strata_tasks[s_idx][5]
+        inv_n = 1.0 / float(n_eval)
+
+        def summarize(pm: np.ndarray, pt: np.ndarray, ps: np.ndarray) -> dict[str, Any]:
+            pm = pm * inv_n
+            pt = pt * inv_n
+            ps = ps * inv_n
+            null_mean = float(pm.mean())
+            shift = obs_mean - null_mean
+            p_enrich = float((1 + np.sum(pm >= obs_mean)) / (1 + n_perms))
+            p_two = float((1 + np.sum(np.abs(pm - null_mean) >= abs(shift))) / (1 + n_perms))
+            shift_boot = boot_means - null_mean
+            shift_ci = [round(float(np.quantile(shift_boot, 0.025)), 6), round(float(np.quantile(shift_boot, 0.975)), 6)]
+            null_top_rate = float(pt.mean())
+            or_top = _odds_ratio(obs_top_rate * n_eval, (1.0 - obs_top_rate) * n_eval, null_top_rate * n_eval, (1.0 - null_top_rate) * n_eval)
+            or_draws = np.array([
+                _odds_ratio(boot_top_rates[i] * n_eval, (1.0 - boot_top_rates[i]) * n_eval, pt[i % n_perms] * n_eval, (1.0 - pt[i % n_perms]) * n_eval)
+                for i in range(boot_n_reps)
+            ])
+            or_top_ci = [round(float(np.quantile(or_draws, 0.025)), 4), round(float(np.quantile(or_draws, 0.975)), 4)]
+            p_or_top = float((1 + np.sum(pt >= obs_top_rate)) / (1 + n_perms))
+            null_set_rate = float(ps.mean())
+            or_set = _odds_ratio(obs_set_top10_rate * n_eval, (1.0 - obs_set_top10_rate) * n_eval, null_set_rate * n_eval, (1.0 - null_set_rate) * n_eval)
+            or_set_draws = np.array([
+                _odds_ratio(boot_set_rates[i] * n_eval, (1.0 - boot_set_rates[i]) * n_eval, ps[i % n_perms] * n_eval, (1.0 - ps[i % n_perms]) * n_eval)
+                for i in range(boot_n_reps)
+            ])
+            or_set_ci = [round(float(np.quantile(or_set_draws, 0.025)), 4), round(float(np.quantile(or_set_draws, 0.975)), 4)]
+            p_or_set = float((1 + np.sum(ps >= obs_set_top10_rate)) / (1 + n_perms))
+            out = {
+                "nullMeanSpecificityPct": round(null_mean, 6),
+                "meanShift": round(shift, 6),
+                "meanShiftCi95": shift_ci,
+                "pEnrich": round(p_enrich, 6),
+                "pTwoSided": round(p_two, 6),
+                "nullTopCellTopDecileRate": round(null_top_rate, 6),
+                "topCellTopDecileOR": round(or_top, 4),
+                "topCellTopDecileORCi95": or_top_ci,
+                "topCellTopDecileP": round(p_or_top, 6),
+                "nullSetTopDecileRate": round(null_set_rate, 6),
+                "setTopDecileOR": round(or_set, 4),
+                "setTopDecileORCi95": or_set_ci,
+                "setTopDecileP": round(p_or_set, 6),
+            }
+            if inc_hist:
+                out["distribution"] = _hist_summary(pm)
+            return out
+
+        summaries[s_idx]["hubnessNull"] = summarize(hub_perm_means[s_idx], hub_perm_top[s_idx], hub_perm_set_top10[s_idx])
+        summaries[s_idx]["branchSwapNull"] = summarize(branch_perm_means[s_idx], branch_perm_top[s_idx], branch_perm_set_top10[s_idx])
+
+    return summaries
+
+
 def run_cohort_for_atlas(
     cohort_name: str,
     units: list[dict[str, Any]],
@@ -1439,15 +1708,6 @@ def run_cohort_for_atlas(
         "circular_disease_gene": [u for u in merged if u["circularityClass"] == "circular_disease_gene"],
     }
 
-    overall = {}
-    for p_name, subset in partitions.items():
-        overall[p_name] = evaluate_stratum(
-            subset,
-            atlas_data,
-            n_perms=n_perms,
-            include_histograms=True,
-        )
-
     # Stratifications computed for each circularity view (all, non_circular, circular_disease_gene)
     strat_fields = [
         ("regulatoryStatus", ["Approved", "Investigational", "Withdrawn"]),
@@ -1460,24 +1720,41 @@ def run_cohort_for_atlas(
     if cohort_name == "tier_a_curated":
         strat_fields.append(("mechanismMode", ["direct_target", "indirect_bypass_organ", "indirect_modifier_target", "modifier_target"]))
 
-    stratifications: dict[str, dict[str, dict[str, Any]]] = {}
+    tasks = []
     for p_name, subset in partitions.items():
-        stratifications[p_name] = {}
+        tasks.append(("overall", p_name, None, None, subset, True))
         for field_name, ordered_vals in strat_fields:
             by_val: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for u in subset:
                 by_val[u.get(field_name, "Unknown")].append(u)
-            field_res: dict[str, Any] = {}
             for val in ordered_vals:
                 if val in by_val:
-                    field_res[val] = evaluate_stratum(
-                        by_val[val],
-                        atlas_data,
-                        n_perms=n_perms,
-                        include_histograms=include_stratified_hists,
-                    )
-            attach_fdr_to_strata(field_res)
-            stratifications[p_name][field_name] = field_res
+                    tasks.append(("strat", p_name, field_name, val, by_val[val], include_stratified_hists))
+
+    overall = {}
+    stratifications: dict[str, dict[str, dict[str, Any]]] = {
+        p_name: {field_name: {} for field_name, _ in strat_fields}
+        for p_name in partitions
+    }
+
+    if len(atlas_data["cells"]) > 250:
+        results = evaluate_cohort_strata_batched(tasks, atlas_data, n_perms=n_perms)
+        for (kind, p_name, field_name, val, _, _), res in zip(tasks, results):
+            if kind == "overall":
+                overall[p_name] = res
+            else:
+                stratifications[p_name][field_name][val] = res
+    else:
+        for kind, p_name, field_name, val, sub, inc_hist in tasks:
+            res = evaluate_stratum(sub, atlas_data, n_perms=n_perms, include_histograms=inc_hist)
+            if kind == "overall":
+                overall[p_name] = res
+            else:
+                stratifications[p_name][field_name][val] = res
+
+    for p_name in partitions:
+        for field_name, _ in strat_fields:
+            attach_fdr_to_strata(stratifications[p_name][field_name])
 
     return {
         "statusBlindnessInvariance": invariance,
@@ -1555,6 +1832,11 @@ def main() -> None:
         type=Path,
         default=Path("/Users/nathanskene/Projects/celltype-vus-prior/data/raw/hpo"),
     )
+    parser.add_argument(
+        "--scbasecount-dir",
+        type=Path,
+        default=ROOT / "data/evidence/raw/cellweaver-scbasecount",
+    )
     parser.add_argument("--n-perms", type=int, default=1000)
     parser.add_argument("--max-tier-b-drilldown", type=int, default=4000)
     args = parser.parse_args()
@@ -1596,10 +1878,16 @@ def main() -> None:
 
     for atlas in ATLASES:
         print(f"Loading atlas {atlas}...", flush=True)
+        if atlas == SCBASECOUNT_ATLAS:
+            assoc_path = args.scbasecount_dir / f"hpo_celltype_{atlas}.parquet"
+            spec_path = args.scbasecount_dir / f"celltype_gene_{atlas}.parquet"
+        else:
+            assoc_path = args.atlas_interim_dir / f"assoc_{atlas}.parquet"
+            spec_path = args.atlas_interim_dir / f"spec_{atlas}.parquet"
         adata = load_atlas_data(
             atlas,
-            args.atlas_interim_dir / f"assoc_{atlas}.parquet",
-            args.atlas_interim_dir / f"spec_{atlas}.parquet",
+            assoc_path,
+            spec_path,
             hpo_clinical,
         )
         atlas_sources.extend(adata["sources"])
@@ -1729,10 +2017,10 @@ def main() -> None:
             "atlasSources": atlas_sources,
         },
         "vusValidationSlot": {
-            "status": "awaiting_phase_2_integration",
+            "status": "published_stage1_three_atlases",
             "title": "Prospective Disease-Gene & VUS Prior Validation",
-            "description": "Dedicated Phase 2 validation slot for temporal HPO hold-out (v2023-04-05 -> v2026-12-09 and post-2024-07-10), GenCC evidence-tier dose-response with Refuted/Disputed negative control, and expression-unbiased statistical discovery gene lists.",
-            "expectedSchemaArtifact": "vus_prior_portal_summary.json",
+            "description": "Stage 1 public prospective validation suite across DescartesHuman, HumanCellLandscape, and CellWeaver_scBaseCount: temporal HPO hold-out (v2023-04-05 -> v2026-12-09 and post-2024-08-13), GenCC evidence-tier dose-response with Refuted/Disputed negative control, and expression-unbiased statistical discovery gene lists.",
+            "expectedSchemaArtifact": "vusPriorSummary.json",
         },
     }
 

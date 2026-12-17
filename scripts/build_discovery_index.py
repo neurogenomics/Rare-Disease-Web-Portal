@@ -39,6 +39,8 @@ BACKEND_P2G = ROOT / "backend/data/phenotype_to_genes.tsv.gz"
 DEFAULT_PORTAL_DATA_DIR = Path("/Users/nathanskene/Projects/Rare-Disease-Web-Portal/data")
 
 ATLASES = ("DescartesHuman", "HumanCellLandscape")
+SCBASECOUNT_ATLAS = "CellWeaver_scBaseCount"
+DEFAULT_SCBASECOUNT_DIR = RAW_DIR / "cellweaver-scbasecount"
 VARIANT_CLASSES = ("plof", "missense", "splice", "inframe", "structural_cnv", "other")
 VARIANT_CLASS_IDX = {name: idx for idx, name in enumerate(VARIANT_CLASSES)}
 CLINVAR_SCOPE = "gene_scoped_clinvar_not_phenotype_assigned"
@@ -558,12 +560,73 @@ def parse_atlas_expression(atlas_path: Path, atlas_name: str, gene_symbols: list
     }
 
 
+def parse_parquet_atlas_expression(parquet_path: Path, atlas_name: str, gene_symbols: list, gene_to_idx: dict):
+    """Compute exact specificity and within-atlas empirical CDFs from a wide gene × cell parquet."""
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(parquet_path)
+    cells = sorted(c for c in table.schema.names if c != "gene")
+    gene_col = table["gene"].to_pylist()
+    n_cells = len(cells)
+
+    col_arrays = [
+        np.nan_to_num(table[c].to_numpy(zero_copy_only=False).astype(np.float64), nan=0.0)
+        for c in cells
+    ]
+    mat = np.column_stack(col_arrays) if n_cells else np.zeros((len(gene_col), 0), dtype=np.float64)
+
+    cdf_out = []
+    for cidx in range(n_cells):
+        vals = np.sort(np.clip(mat[:, cidx], 0.0, None))
+        n_vals = len(vals)
+        if n_vals == 0:
+            cdf_out.append([0] * (CDF_STEPS + 1))
+        else:
+            positions = np.rint((np.arange(CDF_STEPS + 1) / CDF_STEPS) * (n_vals - 1)).astype(int)
+            cdf_out.append([round(float(vals[p]) * SPEC_SCALE, 2) for p in positions])
+
+    specs_out = [None] * len(gene_symbols)
+    matched = 0
+    seen_genes = set()
+    for row_i, raw_gene in enumerate(gene_col):
+        if not raw_gene:
+            continue
+        seen_genes.add(raw_gene)
+        gidx = gene_to_idx.get(raw_gene)
+        if gidx is None or specs_out[gidx] is not None:
+            continue
+        matched += 1
+        row_scaled = np.clip(np.rint(np.clip(mat[row_i], 0.0, 1.0) * SPEC_SCALE), 0, SPEC_SCALE).astype(int)
+        specs_out[gidx] = row_scaled.tolist()
+
+    return {
+        "metadata": {
+            "schemaVersion": 1,
+            "kind": "discovery_expression",
+            "atlas": atlas_name,
+            "sourceFile": parquet_path.name,
+            "sha256": sha256_file(parquet_path),
+            "totalAtlasGenes": len(seen_genes),
+            "matchedDiscoveryGenes": matched,
+            "cellCount": n_cells,
+            "specScale": SPEC_SCALE,
+            "cdfSteps": CDF_STEPS,
+            "percentileFormula": "empirical CDF over all atlas genes in cell (0.5% quantile breakpoints; 0% for specificity 0)",
+        },
+        "cells": cells,
+        "cdf": cdf_out,
+        "s": specs_out,
+    }
+
+
 def build_discovery_index(
     portal_data_dir: Path = DEFAULT_PORTAL_DATA_DIR,
     data_dir: Path = DATA_DIR,
     raw_dir: Path = RAW_DIR,
     p2g_path: Path = BACKEND_P2G,
     output_dir: Path = PUBLIC_DISCOVERY_DIR,
+    scbasecount_dir: Path = DEFAULT_SCBASECOUNT_DIR,
 ):
     generated_at = datetime.now(timezone.utc).isoformat()
     universe = load_hpo_universe(
@@ -768,6 +831,17 @@ def build_discovery_index(
             "cellCount": expr_payload["metadata"]["cellCount"],
         }
 
+    scbc_parquet = scbasecount_dir / f"celltype_gene_{SCBASECOUNT_ATLAS}.parquet" if scbasecount_dir else None
+    if scbc_parquet is not None and scbc_parquet.exists():
+        scbc_payload = parse_parquet_atlas_expression(scbc_parquet, SCBASECOUNT_ATLAS, gene_symbols, gene_to_idx)
+        scbc_fname = f"expression_{SCBASECOUNT_ATLAS}.json"
+        sizes[scbc_fname] = atomic_json(output_dir / scbc_fname, scbc_payload)
+        atlas_stats[SCBASECOUNT_ATLAS] = {
+            "totalAtlasGenes": scbc_payload["metadata"]["totalAtlasGenes"],
+            "matchedDiscoveryGenes": scbc_payload["metadata"]["matchedDiscoveryGenes"],
+            "cellCount": scbc_payload["metadata"]["cellCount"],
+        }
+
     total_uncompressed = sum(sizes.values())
     gz_sizes = {}
     for fname in sizes:
@@ -796,6 +870,7 @@ def main():
     parser.add_argument("--raw-dir", type=Path, default=RAW_DIR)
     parser.add_argument("--p2g-path", type=Path, default=BACKEND_P2G)
     parser.add_argument("--output-dir", type=Path, default=PUBLIC_DISCOVERY_DIR)
+    parser.add_argument("--scbasecount-dir", type=Path, default=DEFAULT_SCBASECOUNT_DIR)
     args = parser.parse_args()
     summary = build_discovery_index(
         portal_data_dir=args.portal_data_dir,
@@ -803,6 +878,7 @@ def main():
         raw_dir=args.raw_dir,
         p2g_path=args.p2g_path,
         output_dir=args.output_dir,
+        scbasecount_dir=args.scbasecount_dir,
     )
     print(json.dumps(summary, indent=2))
 

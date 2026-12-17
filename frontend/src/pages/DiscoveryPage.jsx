@@ -335,11 +335,12 @@ export default function DiscoveryPage() {
 
   useEffect(() => {
     let active = true;
-    if (!query.hpo || !atlasIndexData?.phenotypes?.[query.hpo]?.file) {
+    const entry = query.hpo ? atlasIndexData?.phenotypes?.[query.hpo] : null;
+    const assocFile = query.atlas === 'CellWeaver_scBaseCount' ? entry?.scbasecountFile : entry?.file;
+    if (!assocFile) {
       setAssociationRows([]);
       return undefined;
     }
-    const assocFile = atlasIndexData.phenotypes[query.hpo].file;
     fetchCachedJson(assocFile)
       .then(data => {
         if (!active) return;
@@ -350,7 +351,7 @@ export default function DiscoveryPage() {
         setAssociationRows([]);
       });
     return () => { active = false; };
-  }, [query.hpo, atlasIndexData]);
+  }, [query.hpo, query.atlas, atlasIndexData]);
 
   useEffect(() => {
     setPage(1);
@@ -680,10 +681,8 @@ export default function DiscoveryPage() {
 
           {!loadingExpr && !expressionData && (
             <div className="disc-notice disc-notice--atlas" role="status">
-              <strong>{query.atlas} expression snapshot pending:</strong>{' '}
-              {query.atlas === 'CellWeaver_scBaseCount'
-                ? 'CellWeaver scBaseCount (1,226 organ × fine cell-type populations across 26.1M cells) is pre-wired in the UI and awaiting Phase 2 expression snapshot publication. Phenotype, ClinVar, CDS cargo, mechanism, and ClinGen dosage gates continue to evaluate cleanly while the cell context gate remains unknown.'
-                : `Expression specificity matrix for ${query.atlas} is currently unavailable; the cell context gate remains unknown.`}
+              <strong>{query.atlas} expression snapshot unavailable:</strong>{' '}
+              Expression specificity matrix for {query.atlas} could not be loaded; phenotype, ClinVar, CDS cargo, mechanism, and ClinGen dosage gates continue to evaluate cleanly while the cell context gate remains unknown.
             </div>
           )}
 

@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { resolve, sep } from 'node:path';
 
-const GROUPS = ['associations', 'variants', 'trials', 'discovery'];
+const GROUPS = ['associations', 'scbasecount', 'variants', 'trials', 'discovery'];
 const digest = content => createHash('sha256').update(content).digest('hex');
 export async function restoreSnapshots(bundleDir, publicDir) {
   const manifestText = await readFile(new URL('manifest.json', bundleDir), 'utf8');

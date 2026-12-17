@@ -199,6 +199,17 @@ class TestBuildDiscoveryIndex(unittest.TestCase):
         # At least some genes legitimately lack MANE CDS and must remain null
         self.assertTrue(any(item["cds"] is None for item in genes_data["genes"]))
 
+        scbc_path = disc_dir / "expression_CellWeaver_scBaseCount.json"
+        self.assertTrue(scbc_path.exists(), f"Missing CellWeaver_scBaseCount discovery snapshot: {scbc_path}")
+        scbc_gz = len(gzip.compress(scbc_path.read_bytes(), compresslevel=9, mtime=0))
+        self.assertLess(scbc_gz, 5_000_000, f"CellWeaver_scBaseCount expression gzipped {scbc_gz} >= 5 MB")
+        scbc_data = json.loads(scbc_path.read_text(encoding="utf-8"))
+        self.assertEqual(scbc_data["metadata"]["atlas"], "CellWeaver_scBaseCount")
+        self.assertEqual(scbc_data["metadata"]["cellCount"], 1226)
+        self.assertEqual(len(scbc_data["cells"]), 1226)
+        self.assertEqual(len(scbc_data["cdf"]), 1226)
+        self.assertGreater(scbc_data["metadata"]["matchedDiscoveryGenes"], 5000)
+
 
 if __name__ == "__main__":
     unittest.main()

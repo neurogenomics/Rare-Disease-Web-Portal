@@ -14,7 +14,19 @@ const directionLabel = { positive: 'Positive estimate', negative: 'Negative esti
 
 export default function AtlasAssociations({ hpoId, atlasIndex, predictions, engaged = [] }) {
   const entry = atlasIndex?.phenotypes?.[hpoId];
-  const { data, loading, error } = useEvidenceJson(entry?.file || null);
+  const { data: legacyAtlasData, loading: legacyLoading, error: legacyError } = useEvidenceJson(entry?.file || null);
+  const { data: scbcAtlasData, loading: scbcLoading, error: scbcError } = useEvidenceJson(entry?.scbasecountFile || null);
+  const loading = legacyLoading || scbcLoading;
+  const error = legacyError || scbcError;
+  const data = useMemo(() => {
+    if (!legacyAtlasData && !scbcAtlasData) return null;
+    return {
+      _metadata: legacyAtlasData?._metadata || scbcAtlasData?._metadata,
+      scbasecountMetadata: scbcAtlasData?._metadata || null,
+      hpo_id: hpoId,
+      rows: [...(legacyAtlasData?.rows || []), ...(scbcAtlasData?.rows || [])],
+    };
+  }, [legacyAtlasData, scbcAtlasData, hpoId]);
   const [state, setState] = useState('significant');
   const [cellQuery, setCellQuery] = useState('');
   useEffect(() => { setState('significant'); setCellQuery(''); }, [hpoId]);

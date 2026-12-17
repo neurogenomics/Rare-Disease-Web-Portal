@@ -216,15 +216,15 @@ export default function HomePage() {
                                 <p className="leading-relaxed">
                                     Our portal maps{" "}
                                     <span className="text-purple-300 font-medium">
-                                        201 DescartesHuman &amp; HCL cell types
+                                        1,427 cell populations across 3 atlases
                                     </span>{" "}
-                                    (with{" "}
+                                    (77 DescartesHuman + 124 HumanCellLandscape +{" "}
                                     <span className="text-purple-300 font-medium">
                                         1,226 CellWeaver scBaseCount
                                     </span>{" "}
-                                    whole-body populations pre-wired) across{" "}
+                                    whole-body populations) across{" "}
                                     <span className="text-purple-300 font-medium">
-                                        9,500+ phenotypes
+                                        10,362 cell-typed phenotypes
                                     </span>
                                     ,{" "}
                                     <span className="text-purple-300 font-medium">

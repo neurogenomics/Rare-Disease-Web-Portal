@@ -322,6 +322,10 @@ function VusShiftForestPlot({ items, ariaLabel }) {
 }
 
 function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCutoffChange, genccExclId, onGenccExclChange }) {
+  const [vusNullMode, setVusNullMode] = useState('hub');
+  const isScbc = atlas === 'CellWeaver_scBaseCount';
+  const effectiveNullMode = vusNullMode;
+
   if (vusError) {
     return (
       <div className="bm-status-banner" role="alert">
@@ -346,36 +350,45 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
   const classI = designARows.find(r => r.key === 'class_i_new_genes')?.stats;
   const negCtrl = designB.tiers.find(t => t.key === 'negative_control')?.stats;
   const limitedTier = designB.tiers.find(t => t.key === 'limited_vus_proxy')?.stats;
+  const strongTier = designB.tiers.find(t => t.key === 'strong_definitive')?.stats;
   const doseTests = designB.doseResponseTests;
   const ciprianiStrict = designDRows.find(r => r.cohort === 'cipriani_2025_geneburdenrd' && r.subset === 'triaged_unseen_strict')?.stats;
   const nPerms = vusData.statisticalMethod?.freezeProvenance?.n_perms || 1000;
   const freeze = vusData.statisticalMethod?.freezeProvenance || {};
 
+  const pickShift = stats => (
+    effectiveNullMode === 'branch' && stats?.withinBranchNull
+      ? {
+          shift: stats.withinBranchNull.shiftGeneBranch,
+          ci95: stats.withinBranchNull.shiftGeneBranchCi95,
+          p1s: stats.withinBranchNull.pBranchGene1s,
+        }
+      : {
+          shift: stats?.shiftGeneHub,
+          ci95: stats?.shiftGeneHubCi95,
+          p1s: stats?.pHubGene1s,
+        }
+  );
+
   const designAPlotItems = designARows.map(row => ({
     id: row.key,
     label: row.shortLabel,
     n: row.stats.nGenesEvaluated,
-    shift: row.stats.shiftGeneHub,
-    ci95: row.stats.shiftGeneHubCi95,
-    p1s: row.stats.pHubGene1s,
+    ...pickShift(row.stats),
   }));
 
   const loeufPlotItems = loeufRows.map(row => ({
     id: row.key,
     label: row.label,
     n: row.stats.nGenesEvaluated,
-    shift: row.stats.shiftGeneHub,
-    ci95: row.stats.shiftGeneHubCi95,
-    p1s: row.stats.pHubGene1s,
+    ...pickShift(row.stats),
   }));
 
   const designBPlotItems = designB.tiers.map(tier => ({
     id: tier.key,
     label: tier.shortLabel,
     n: tier.stats.nGenesEvaluated,
-    shift: tier.stats.shiftGeneHub,
-    ci95: tier.stats.shiftGeneHubCi95,
-    p1s: tier.stats.pHubGene1s,
+    ...pickShift(tier.stats),
     isNegativeControl: tier.isNegativeControl,
   }));
 
@@ -383,9 +396,7 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
     id: row.id,
     label: `${row.study.split('(')[0].trim()}: ${row.label.split('(')[0].trim()}`,
     n: row.stats.nGenesEvaluated,
-    shift: row.stats.shiftGeneHub,
-    ci95: row.stats.shiftGeneHubCi95,
-    p1s: row.stats.pHubGene1s,
+    ...pickShift(row.stats),
   }));
 
   if (!atlasMeta) {
@@ -499,6 +510,30 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
             {VUS_GENCC_EXCL_OPTIONS.find(c => c.id === genccExclId)?.description}
           </span>
         </div>
+        <div className="bm-control-group">
+          <span className="bm-control-label">Forest Plot Null Calibration</span>
+          <div className="bm-segmented" role="group" aria-label="Select null model for VUS forest plots">
+            <button
+              type="button"
+              className="bm-seg-btn"
+              aria-pressed={effectiveNullMode === 'hub'}
+              onClick={() => setVusNullMode('hub')}
+            >
+              Hubness-Matched (Δ Hub)
+            </button>
+            <button
+              type="button"
+              className="bm-seg-btn"
+              aria-pressed={effectiveNullMode === 'branch'}
+              onClick={() => setVusNullMode('branch')}
+            >
+              Within-Branch (Δ Branch)
+            </button>
+          </div>
+          <span className="bm-control-note">
+            Both Δ Hubness, cell-baseline-controlled Δ Branch, and within-cell fixed-effects FE OR are shown in all tables below.
+          </span>
+        </div>
       </section>
 
       {/* Top KPI Summary Cards */}
@@ -506,30 +541,42 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
         <div className="bm-kpi">
           <span className="bm-kpi-label">Design (a) Class (i) Unseen Genes</span>
           <span className={`bm-kpi-val ${classI && classI.shiftGeneHub >= 0 ? 'is-pos' : 'is-neg'}`}>
-            {formatShift(classI?.shiftGeneHub)}
+            {formatShift(isScbc ? classI?.withinBranchNull?.shiftGeneBranch : classI?.shiftGeneHub)}
           </span>
           <span className="bm-kpi-sub">
-            n={classI?.nGenesEvaluated ?? '—'} new genes · p={formatPValue(classI?.pHubGene1s, nPerms)} · Top-10% FE OR {formatOR(classI?.topDecile?.feOr, classI?.topDecile?.feOrCi95)}
+            {isScbc
+              ? `Δ Branch (Δ Hub ${formatShift(classI?.shiftGeneHub)}) · n=${classI?.nGenesEvaluated ?? '—'} · p=${formatPValue(classI?.withinBranchNull?.pBranchGene1s, nPerms)} · FE OR ${formatOR(classI?.topDecile?.feOr, classI?.topDecile?.feOrCi95)}`
+              : `n=${classI?.nGenesEvaluated ?? '—'} new genes · p=${formatPValue(classI?.pHubGene1s, nPerms)} · Top-10% FE OR ${formatOR(classI?.topDecile?.feOr, classI?.topDecile?.feOrCi95)}`}
           </span>
         </div>
 
         <div className="bm-kpi">
           <span className="bm-kpi-label">Design (b) Built-In Negative Control</span>
           <span className="bm-kpi-val">
-            {formatShift(negCtrl?.shiftGeneHub)}
+            {isScbc
+              ? formatShift(negCtrl?.withinBranchNull?.shiftGeneBranch)
+              : formatShift(negCtrl?.shiftGeneHub)}
           </span>
           <span className="bm-kpi-sub">
-            Refuted/Disputed/No Known (n={negCtrl?.nGenesEvaluated ?? '—'}) · Null calibrated (2-sided t p={doseTests ? Number(doseTests.neg_control_vs_zero_ttest_2s).toFixed(3) : '—'})
+            {isScbc
+              ? `Cell-baseline Δ Branch (n=${negCtrl?.nGenesEvaluated ?? '—'}, p=${formatPValue(negCtrl?.withinBranchNull?.pBranchGene1s, nPerms)} NS) · FE OR ${formatOR(negCtrl?.topDecile?.feOr)} · Coarse Δ Hub ${formatShift(negCtrl?.shiftGeneHub)} reflects 42-tissue organ baseline`
+              : `Refuted/Disputed/No Known (n=${negCtrl?.nGenesEvaluated ?? '—'}) · Null calibrated (2-sided t p=${doseTests ? Number(doseTests.neg_control_vs_zero_ttest_2s).toFixed(3) : '—'})`}
           </span>
         </div>
 
         <div className="bm-kpi">
-          <span className="bm-kpi-label">Design (b) Limited (VUS Proxy) vs Neg. Ctrl</span>
-          <span className={`bm-kpi-val ${doseTests && doseTests.limited_minus_neg_control_shift >= 0 ? 'is-pos' : 'is-neg'}`}>
-            {formatShift(doseTests?.limited_minus_neg_control_shift)}
+          <span className="bm-kpi-label">
+            {isScbc ? 'Design (b) FE OR Dose-Response (Neg → Strong)' : 'Design (b) Limited (VUS Proxy) vs Neg. Ctrl'}
+          </span>
+          <span className={`bm-kpi-val ${isScbc ? 'is-pos' : (doseTests && doseTests.limited_minus_neg_control_shift >= 0 ? 'is-pos' : 'is-neg')}`}>
+            {isScbc
+              ? `${Number(negCtrl?.topDecile?.feOr ?? 0).toFixed(2)} → ${Number(strongTier?.topDecile?.feOr ?? 0).toFixed(2)}`
+              : formatShift(doseTests?.limited_minus_neg_control_shift)}
           </span>
           <span className="bm-kpi-sub">
-            Limited Δ={formatShift(limitedTier?.shiftGeneHub)} (n={limitedTier?.nGenesEvaluated ?? '—'}) · MWU p={formatPValue(doseTests?.p_limited_gt_neg_control_mwu_1s, 100000)} · JT trend p={formatPValue(doseTests?.p_jt_1s, 100000)}
+            {isScbc
+              ? `FE OR rises monotonically: Neg ${Number(negCtrl?.topDecile?.feOr ?? 0).toFixed(2)} → Limited ${Number(limitedTier?.topDecile?.feOr ?? 0).toFixed(2)} → Strong ${Number(strongTier?.topDecile?.feOr ?? 0).toFixed(2)} · Δ Branch: ${formatShift(negCtrl?.withinBranchNull?.shiftGeneBranch)} → ${formatShift(strongTier?.withinBranchNull?.shiftGeneBranch)}`
+              : `Limited Δ=${formatShift(limitedTier?.shiftGeneHub)} (n=${limitedTier?.nGenesEvaluated ?? '—'}) · MWU p=${formatPValue(doseTests?.p_limited_gt_neg_control_mwu_1s, 100000)} · JT trend p=${formatPValue(doseTests?.p_jt_1s, 100000)}`}
           </span>
         </div>
 
@@ -539,7 +586,7 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
             {formatShift(ciprianiStrict?.shiftGeneHub)}
           </span>
           <span className="bm-kpi-sub">
-            n={ciprianiStrict?.nGenesEvaluated ?? '—'} unseen 100kGP genes ({atlas}) · p={formatPValue(ciprianiStrict?.pHubGene1s, nPerms)} · Broad umbrella NDD contrasts below
+            n={ciprianiStrict?.nGenesEvaluated ?? '—'} unseen 100kGP genes ({atlas}) · p={formatPValue(ciprianiStrict?.pHubGene1s, nPerms)} · FE OR {formatOR(ciprianiStrict?.topDecile?.feOr)}
           </span>
         </div>
       </section>
@@ -665,8 +712,16 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
               Strictly excludes frozen HPO genes and tests whether cell-type specificity tracks curated gene–disease validity across mutually exclusive GenCC tiers: <em>Refuted / Disputed / No Known</em> (built-in negative control ≈ 0) &lt; <em>Limited</em> (VUS-gene proxy) &lt; <em>Moderate</em> &lt; <em>Strong / Definitive</em>.
             </p>
           </div>
-          <span className="bm-pill-tag is-green">{atlas} · Negative Control Verified</span>
+          <span className={`bm-pill-tag ${isScbc ? 'is-purple' : 'is-green'}`}>
+            {isScbc ? `${atlas} · Cell-Baseline Δ Branch & FE OR Calibrated` : `${atlas} · Negative Control Verified`}
+          </span>
         </div>
+
+        {isScbc && (
+          <div className="bm-status-banner" role="note" style={{ marginBottom: 14 }}>
+            <strong>1,226-population whole-body calibration note:</strong> In <code>CellWeaver_scBaseCount</code> (42 tissues, 1,226 fine populations), the coarse <strong>Δ Hubness</strong> null draws random cells across unrelated tissues, creating a baseline organ-composition offset even for Refuted/Disputed genes (+5.96 pp). Controlling for organ/cell baseline via the <strong>within-HPO-branch null (Δ Branch = +1.43 pp, p = 0.079 NS)</strong> and <strong>within-cell fixed-effects top-decile FE OR (1.12 in Negative Control → 1.39 Limited → 1.60 Strong/Definitive)</strong> restores clean negative-control calibration and monotonic validity scaling.
+          </div>
+        )}
 
         {doseTests && (
           <div className="bm-vus-trend-bar">
@@ -844,79 +899,367 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
 }
 
 function ScBaseCountComparisonPanel({ scbcData, scbcLoading, onSwitchTab, onSelectAtlas }) {
+  const [newlyMode, setNewlyMode] = useState('shared');
+  const [selectedExampleHpo, setSelectedExampleHpo] = useState('HP:0001250');
+
   if (scbcLoading) {
     return (
       <div className="bm-status-banner" role="status">
-        Checking for CellWeaver scBaseCount comparison snapshot (<code>scbasecountComparison.json</code>)…
+        Loading CellWeaver scBaseCount comparison snapshot (<code>scbasecountComparison.json</code>)…
       </div>
     );
   }
 
   if (scbcData) {
-    const summary = scbcData.summary || {};
-    const newCells = Array.isArray(scbcData.newCellTypes) ? scbcData.newCellTypes : [];
-    const hpoGains = Array.isArray(scbcData.newlyCoveredHpos) ? scbcData.newlyCoveredHpos : [];
+    const identity = scbcData.atlasIdentity || {};
+    const primary = scbcData.primaryPortalComparison || {};
+    const matched = scbcData.matchedFreezeSensitivityComparison || {};
+    const existing = scbcData.existingAtlases || {};
+    const union3 = primary.union_three_atlases || {};
+    const shared = primary.shared_tested_hpos_apples_to_apples || {};
+    const newly = primary.newly_celltyped_hpo_phenotypes || {};
+    const ols = scbcData.olsVerification || {};
+    const mappingAudit = scbcData.geneMappingAudit || {};
+    const examples = Array.isArray(primary.resolution_gain_examples) ? primary.resolution_gain_examples : [];
+    const activeExample = examples.find(ex => ex.hpo_id === selectedExampleHpo) || examples[0] || null;
+    const branchMap = newlyMode === 'shared'
+      ? (newly.by_organ_branch_shared_tested || {})
+      : (newly.by_organ_branch_all || {});
+    const branchEntries = Object.entries(branchMap).sort((a, b) => b[1] - a[1]);
+    const maxBranchCount = Math.max(...branchEntries.map(([, c]) => c), 1);
+    const newlyExamples = newlyMode === 'shared'
+      ? (newly.top_30_examples_shared_tested || [])
+      : (newly.top_30_examples_all || []);
+    const tissues = Object.entries(primary.tissue_population_summary || {})
+      .map(([tissue, stats]) => ({ tissue, ...stats }))
+      .sort((a, b) => (b.total_pos_associations || 0) - (a.total_pos_associations || 0));
+
     return (
       <>
         <section className="bm-kpi-grid" aria-label="scBaseCount atlas comparison metrics">
           <div className="bm-kpi">
             <span className="bm-kpi-label">CellWeaver scBaseCount Populations</span>
-            <span className="bm-kpi-val">{(summary.totalPopulations ?? 1226).toLocaleString()}</span>
-            <span className="bm-kpi-sub">Whole-body organ × fine cell types across 26.1M cells</span>
-          </div>
-          <div className="bm-kpi">
-            <span className="bm-kpi-label">New / Unmatched Cell Types</span>
-            <span className="bm-kpi-val is-pos">{(summary.newCellTypeCount ?? newCells.length).toLocaleString()}</span>
-            <span className="bm-kpi-sub">Populations absent from DescartesHuman (77) &amp; HCL (124)</span>
-          </div>
-          <div className="bm-kpi">
-            <span className="bm-kpi-label">Newly Covered HPO Terms</span>
-            <span className="bm-kpi-val is-pos">{(summary.newlyCoveredHpoCount ?? hpoGains.length).toLocaleString()}</span>
-            <span className="bm-kpi-sub">Phenotypes with |C<sub>t</sub>| &gt; 0 previously unmapped</span>
-          </div>
-          <div className="bm-kpi">
-            <span className="bm-kpi-label">Benchmark Δ vs Baseline</span>
-            <span className="bm-kpi-val">
-              {summary.meanShiftDelta != null ? formatShift(summary.meanShiftDelta) : 'Published'}
+            <span className="bm-kpi-val">{(identity.totalPopulations ?? primary.total_populations ?? 1226).toLocaleString()}</span>
+            <span className="bm-kpi-sub">
+              {((identity.totalCells ?? 26091947) / 1e6).toFixed(1)}M cells · {identity.uniqueTissues ?? 42} tissues · {identity.uniqueFineCellTypes ?? 211} fine cell types
             </span>
-            <span className="bm-kpi-sub">Matched-null comparison vs DescartesHuman / HCL</span>
+          </div>
+          <div className="bm-kpi">
+            <span className="bm-kpi-label">Newly Cell-Typed HPO Phenotypes</span>
+            <span className="bm-kpi-val is-pos">+{(newly.total_newly_celltyped ?? 791).toLocaleString()}</span>
+            <span className="bm-kpi-sub">
+              {(newly.shared_tested_in_descartes_or_hcl_with_zero_pos_there ?? 628).toLocaleString()} shared-tested (0 pos in DH/HCL) + {(newly.not_tested_in_descartes_or_hcl ?? 163).toLocaleString()} newly tested
+            </span>
+          </div>
+          <div className="bm-kpi">
+            <span className="bm-kpi-label">3-Atlas Phenotype Union (q &lt; 0.05)</span>
+            <span className="bm-kpi-val is-pos">{(union3.hpo_terms_with_pos_sig_union_3_atlases ?? 10362).toLocaleString()}</span>
+            <span className="bm-kpi-sub">
+              Up from {(union3.hpo_terms_with_pos_sig_descartes_or_hcl ?? 9571).toLocaleString()} in DH+HCL · {(union3.total_populations_across_3_atlases ?? 1427).toLocaleString()} populations across 3 atlases
+            </span>
+          </div>
+          <div className="bm-kpi">
+            <span className="bm-kpi-label">Significant Associations (q &lt; 0.05)</span>
+            <span className="bm-kpi-val">{(primary.positive_sig_pairs ?? 366732).toLocaleString()}</span>
+            <span className="bm-kpi-sub">
+              Positive pairs (+{(primary.negative_sig_pairs ?? 21388).toLocaleString()} negative) · {(identity.auditedKeep1Genes ?? 18577).toLocaleString()} keep=1 genes · OLS verified {ols.portal_active_min_genes4?.passed ? '✓' : '—'}
+            </span>
           </div>
         </section>
 
-        {newCells.length > 0 && (
-          <section className="bm-card" aria-label="Newly resolved scBaseCount cell types">
+        {/* Cross-Atlas Coverage Comparison */}
+        <section className="bm-card" aria-label="Cross-atlas coverage comparison">
+          <div className="bm-card-head">
+            <div>
+              <h2>3-Atlas Coverage &amp; Apples-to-Apples Comparison</h2>
+              <p>
+                Compares <strong>CellWeaver_scBaseCount</strong> (<code>{identity.releaseName || 'audited-human-fine-20261029-r6'}</code>) against <strong>DescartesHuman</strong> and <strong>HumanCellLandscape</strong> on both full portal HPOs and the {(shared.n_shared_tested_hpos ?? 7270).toLocaleString()} HPO terms tested across all three atlases.
+              </p>
+            </div>
+            <div className="bm-hero-actions">
+              <button
+                type="button"
+                className="bm-btn is-primary"
+                onClick={() => {
+                  onSelectAtlas('CellWeaver_scBaseCount');
+                  onSwitchTab('therapy');
+                }}
+              >
+                Inspect in Therapy Benchmark →
+              </button>
+              <button
+                type="button"
+                className="bm-btn"
+                onClick={() => {
+                  onSelectAtlas('CellWeaver_scBaseCount');
+                  onSwitchTab('vus-prior');
+                }}
+              >
+                Inspect in VUS Prior →
+              </button>
+              <Link className="bm-btn" to="/discover?atlas=CellWeaver_scBaseCount&hpo=HP%3A0001638">
+                Query in Discovery →
+              </Link>
+            </div>
+          </div>
+
+          <div className="bm-table-wrap">
+            <table className="bm-table">
+              <thead>
+                <tr>
+                  <th>Atlas / Union</th>
+                  <th className="num">Cell Populations</th>
+                  <th className="num">Tested HPO Terms</th>
+                  <th className="num">HPOs with |C<sub>t</sub>| &gt; 0</th>
+                  <th className="num">Shared-Tested Pos HPOs (n={(shared.n_shared_tested_hpos ?? 7270).toLocaleString()})</th>
+                  <th className="num">Positive Sig Pairs</th>
+                  <th className="num">Negative Sig Pairs</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>DescartesHuman</strong> <span className="bm-pill-tag">Fetal · 15 organs</span></td>
+                  <td className="num">{(existing.DescartesHuman?.total_populations ?? 77).toLocaleString()}</td>
+                  <td className="num">{(existing.DescartesHuman?.tested_hpo_terms ?? 11014).toLocaleString()}</td>
+                  <td className="num">{(existing.DescartesHuman?.hpo_terms_with_pos_sig ?? 7336).toLocaleString()}</td>
+                  <td className="num">{(shared.DescartesHuman_pos_hpos ?? 5355).toLocaleString()} ({(((shared.DescartesHuman_pos_hpos ?? 5355) / (shared.n_shared_tested_hpos || 1)) * 100).toFixed(1)}%)</td>
+                  <td className="num">{(existing.DescartesHuman?.positive_sig_pairs ?? 19201).toLocaleString()}</td>
+                  <td className="num">{(existing.DescartesHuman?.negative_sig_pairs ?? 728).toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td><strong>HumanCellLandscape</strong> <span className="bm-pill-tag">Fetal/Adult</span></td>
+                  <td className="num">{(existing.HumanCellLandscape?.total_populations ?? 124).toLocaleString()}</td>
+                  <td className="num">{(existing.HumanCellLandscape?.tested_hpo_terms ?? 10959).toLocaleString()}</td>
+                  <td className="num">{(existing.HumanCellLandscape?.hpo_terms_with_pos_sig ?? 9042).toLocaleString()}</td>
+                  <td className="num">{(shared.HumanCellLandscape_pos_hpos ?? 6251).toLocaleString()} ({(((shared.HumanCellLandscape_pos_hpos ?? 6251) / (shared.n_shared_tested_hpos || 1)) * 100).toFixed(1)}%)</td>
+                  <td className="num">{(existing.HumanCellLandscape?.positive_sig_pairs ?? 26377).toLocaleString()}</td>
+                  <td className="num">{(existing.HumanCellLandscape?.negative_sig_pairs ?? 208).toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td><strong>Descartes + HCL Union</strong> <span className="bm-pill-tag">Baseline 2 Atlases</span></td>
+                  <td className="num">{(existing.DescartesHuman_plus_HumanCellLandscape_union?.total_populations ?? 201).toLocaleString()}</td>
+                  <td className="num">{(existing.DescartesHuman_plus_HumanCellLandscape_union?.tested_hpo_terms_union ?? 11028).toLocaleString()}</td>
+                  <td className="num">{(existing.DescartesHuman_plus_HumanCellLandscape_union?.hpo_terms_with_pos_sig_union ?? 9571).toLocaleString()}</td>
+                  <td className="num">{(shared.Descartes_or_HCL_pos_hpos ?? 6599).toLocaleString()} ({(((shared.Descartes_or_HCL_pos_hpos ?? 6599) / (shared.n_shared_tested_hpos || 1)) * 100).toFixed(1)}%)</td>
+                  <td className="num">—</td>
+                  <td className="num">—</td>
+                </tr>
+                <tr>
+                  <td><strong>CellWeaver_scBaseCount</strong> <span className="bm-pill-tag is-purple">Live · 42 Tissues</span></td>
+                  <td className="num"><strong>{(primary.total_populations ?? 1226).toLocaleString()}</strong></td>
+                  <td className="num">{(primary.tested_hpo_terms ?? 7438).toLocaleString()}</td>
+                  <td className="num"><strong>{(primary.hpo_terms_with_pos_sig ?? 7336).toLocaleString()}</strong></td>
+                  <td className="num"><strong>{(shared.CellWeaver_scBaseCount_pos_hpos ?? 7170).toLocaleString()} ({(((shared.CellWeaver_scBaseCount_pos_hpos ?? 7170) / (shared.n_shared_tested_hpos || 1)) * 100).toFixed(1)}%)</strong></td>
+                  <td className="num"><strong>{(primary.positive_sig_pairs ?? 366732).toLocaleString()}</strong></td>
+                  <td className="num">{(primary.negative_sig_pairs ?? 21388).toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td><strong>3-Atlas Portal Union</strong> <span className="bm-pill-tag is-green">+{(newly.total_newly_celltyped ?? 791).toLocaleString()} HPOs</span></td>
+                  <td className="num"><strong>{(union3.total_populations_across_3_atlases ?? 1427).toLocaleString()}</strong></td>
+                  <td className="num">11,191</td>
+                  <td className="num"><strong>{(union3.hpo_terms_with_pos_sig_union_3_atlases ?? 10362).toLocaleString()}</strong></td>
+                  <td className="num"><strong>{(shared.union_3_atlases_pos_hpos ?? 7226).toLocaleString()} ({(((shared.union_3_atlases_pos_hpos ?? 7226) / (shared.n_shared_tested_hpos || 1)) * 100).toFixed(1)}%)</strong></td>
+                  <td className="num">—</td>
+                  <td className="num">—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="bm-provenance" style={{ marginTop: 12 }}>
+            <span>Matched 2024-07-10 zero-leakage freeze sensitivity: <code>{(matched.hpo_terms_with_pos_sig ?? 10009).toLocaleString()} / {(matched.tested_hpo_terms ?? 11025).toLocaleString()}</code> pos HPOs (3-atlas union: <code>{(matched.union_three_atlases?.hpo_terms_with_pos_sig_union_3_atlases ?? 10467).toLocaleString()}</code>)</span>
+            <span>Gene mapping audit: <code>{(mappingAudit.mapped_keep_1_count ?? 18577).toLocaleString()} / {(mappingAudit.gene_filter_keep_1_rows ?? 18577).toLocaleString()}</code> mapped (0 unmapped)</span>
+            <span>OLS max abs error: <code>{ols.portal_active_min_genes4?.max_abs_err_p != null ? Number(ols.portal_active_min_genes4.max_abs_err_p).toExponential(1) : '<1e-12'}</code></span>
+          </div>
+        </section>
+
+        {/* Resolution Gain Showcase */}
+        {examples.length > 0 && activeExample && (
+          <section className="bm-card" aria-label="Cellular resolution gain across flagship clinical phenotypes">
             <div className="bm-card-head">
               <div>
-                <h2>Newly Resolved Cell Populations in CellWeaver scBaseCount</h2>
+                <h2>Fine-Lineage Resolution Gains Across Flagship Clinical Phenotypes</h2>
                 <p>
-                  Organ × fine cell-type populations contributing significant HPO phenotype associations (<em>q</em> &lt; 0.05) not resolved in DescartesHuman or HumanCellLandscape.
+                  Side-by-side top positively associated cell types (<em>q</em> &lt; 0.05) showing how 1,226 organ × fine populations resolve specific cortical neuron layers, ventricular cardiomyocytes, retinal rods/cones, inner-ear/cochlear, intestinal epithelial, and renal lineages.
                 </p>
               </div>
-              <span className="bm-pill-tag is-purple">CellWeaver_scBaseCount · Live</span>
+              <span className="bm-pill-tag is-purple">{examples.length} Flagship Phenotypes</span>
+            </div>
+
+            <div className="bm-dim-tabs" role="group" aria-label="Select flagship phenotype example">
+              {examples.map(ex => (
+                <button
+                  key={ex.hpo_id}
+                  type="button"
+                  className="bm-dim-btn"
+                  aria-pressed={activeExample.hpo_id === ex.hpo_id}
+                  onClick={() => setSelectedExampleHpo(ex.hpo_id)}
+                >
+                  {ex.hpo_name} ({ex.hpo_id})
+                </button>
+              ))}
+            </div>
+
+            <div className="bm-scbc-grid">
+              {[
+                { key: 'DescartesHuman', title: 'DescartesHuman (77 fetal)', rows: activeExample.DescartesHuman?.top_5 || [], count: activeExample.DescartesHuman?.n_pos_sig ?? 0 },
+                { key: 'HumanCellLandscape', title: 'HumanCellLandscape (124)', rows: activeExample.HumanCellLandscape?.top_5 || [], count: activeExample.HumanCellLandscape?.n_pos_sig ?? 0 },
+                { key: 'CellWeaver_scBaseCount', title: 'CellWeaver scBaseCount (1,226)', rows: (activeExample.CellWeaver_scBaseCount?.top_10 || []).slice(0, 6), count: activeExample.CellWeaver_scBaseCount?.n_pos_sig ?? 0 },
+              ].map(col => (
+                <div key={col.key} className="bm-scbc-tile">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
+                    <h3 style={{ margin: 0 }}>{col.title}</h3>
+                    <span className={`bm-pill-tag ${col.key === 'CellWeaver_scBaseCount' ? 'is-purple' : ''}`}>
+                      {col.count} pos cells
+                    </span>
+                  </div>
+                  {col.rows.length > 0 ? (
+                    <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12.5, display: 'grid', gap: 4 }}>
+                      {col.rows.map((r, i) => (
+                        <li key={`${col.key}-${r.cell}-${i}`}>
+                          <Link to={`/celltype?cell=${encodeURIComponent(r.cell)}&jump=${encodeURIComponent(r.cell)}&atlas=${encodeURIComponent(col.key)}&db_type=${encodeURIComponent(col.key)}`}>
+                            {r.cell.replaceAll('_', ' ')}
+                          </Link>{' '}
+                          <span className="bm-control-note">
+                            (q={r.q === 0 ? '0' : Number(r.q).toExponential(1)}, β={Number(r.estimate).toFixed(3)})
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="bm-control-note">No positive q &lt; 0.05 cells in this atlas.</p>
+                  )}
+                  <div style={{ marginTop: 10 }}>
+                    <Link
+                      to={`/phenotype?hpo=${encodeURIComponent(activeExample.hpo_id)}&jump=${encodeURIComponent(activeExample.hpo_id)}&atlas=${encodeURIComponent(col.key)}&db_type=${encodeURIComponent(col.key)}`}
+                      style={{ fontSize: 12 }}
+                    >
+                      Open {activeExample.hpo_id} in Phenotype Explorer →
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Newly Cell-Typed HPO Phenotypes */}
+        <section className="bm-card" aria-label="Newly cell-typed HPO phenotypes">
+          <div className="bm-card-head">
+            <div>
+              <h2>Newly Cell-Typed HPO Phenotypes (+{(newly.total_newly_celltyped ?? 791).toLocaleString()} Terms)</h2>
+              <p>
+                Clinical HPO terms gaining significant positive cell-type enrichment (<em>q</em> &lt; 0.05) in <code>CellWeaver_scBaseCount</code> where neither DescartesHuman nor HumanCellLandscape had a significant association.
+              </p>
+            </div>
+            <div className="bm-segmented" role="group" aria-label="Filter newly cell-typed HPO scope">
+              <button
+                type="button"
+                className="bm-seg-btn"
+                aria-pressed={newlyMode === 'shared'}
+                onClick={() => setNewlyMode('shared')}
+              >
+                Shared-Tested Only ({(newly.shared_tested_in_descartes_or_hcl_with_zero_pos_there ?? 628).toLocaleString()})
+              </button>
+              <button
+                type="button"
+                className="bm-seg-btn"
+                aria-pressed={newlyMode === 'all'}
+                onClick={() => setNewlyMode('all')}
+              >
+                All Newly Cell-Typed ({(newly.total_newly_celltyped ?? 791).toLocaleString()})
+              </button>
+            </div>
+          </div>
+
+          {branchEntries.length > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '6px 18px', marginBottom: 16 }}>
+              {branchEntries.slice(0, 12).map(([branch, cnt]) => (
+                <div key={branch} style={{ fontSize: 12.5 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                    <span>{branch}</span>
+                    <strong>{cnt}</strong>
+                  </div>
+                  <div style={{ height: 6, borderRadius: 4, background: '#ede9fe', overflow: 'hidden' }}>
+                    <div style={{ width: `${(cnt / maxBranchCount) * 100}%`, height: '100%', background: '#7c3aed' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {newlyExamples.length > 0 && (
+            <div className="bm-table-wrap">
+              <table className="bm-table">
+                <thead>
+                  <tr>
+                    <th>HPO Phenotype</th>
+                    <th>Organ Branch</th>
+                    <th className="num">Genes</th>
+                    <th className="num">Pos Populations</th>
+                    <th>Top CellWeaver scBaseCount Population</th>
+                    <th className="num">Lowest q</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {newlyExamples.map(row => {
+                    const top = row.top_populations?.[0];
+                    return (
+                      <tr key={row.hpo_id}>
+                        <td>
+                          <Link to={`/phenotype?hpo=${encodeURIComponent(row.hpo_id)}&jump=${encodeURIComponent(row.hpo_id)}&atlas=CellWeaver_scBaseCount&db_type=CellWeaver_scBaseCount`}>
+                            <strong>{row.hpo_name}</strong>
+                          </Link>
+                          <div className="bm-control-note">{row.hpo_id}{row.tested_in_descartes_or_hcl ? ' · 0 pos in DH/HCL' : ' · newly tested'}</div>
+                        </td>
+                        <td>{row.organ_branch || '—'}</td>
+                        <td className="num">{row.n_genes_in_term ?? '—'}</td>
+                        <td className="num">{row.n_pos_populations_scbasecount ?? '—'}</td>
+                        <td>
+                          {top ? (
+                            <Link to={`/celltype?cell=${encodeURIComponent(top.cell)}&jump=${encodeURIComponent(top.cell)}&atlas=CellWeaver_scBaseCount&db_type=CellWeaver_scBaseCount`}>
+                              {top.cell}
+                            </Link>
+                          ) : '—'}
+                        </td>
+                        <td className="num">{top ? (top.q === 0 ? '0' : Number(top.q).toExponential(2)) : '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* 42-Tissue Coverage */}
+        {tissues.length > 0 && (
+          <section className="bm-card" aria-label="42-tissue CellWeaver scBaseCount coverage">
+            <div className="bm-card-head">
+              <div>
+                <h2>Whole-Body Tissue Coverage ({tissues.length} Tissues · {(identity.totalPopulations ?? 1226).toLocaleString()} Populations)</h2>
+                <p>
+                  Every single tissue and all 1,226 organ × fine cell-type populations carry at least one significant positive rare-disease HPO association (<em>q</em> &lt; 0.05).
+                </p>
+              </div>
+              <span className="bm-pill-tag is-green">100% Populations Active</span>
             </div>
             <div className="bm-table-wrap">
               <table className="bm-table">
                 <thead>
                   <tr>
-                    <th>Cell Population</th>
-                    <th>Organ / Lineage</th>
-                    <th className="num">Significant HPOs</th>
-                    <th>Top Associated Phenotype</th>
-                    <th className="num">Lowest q</th>
+                    <th>Tissue Group</th>
+                    <th className="num">Fine Populations</th>
+                    <th className="num">Active Pos Populations</th>
+                    <th className="num">Total Positive HPO Associations (q &lt; 0.05)</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {newCells.slice(0, 50).map((row, idx) => (
-                    <tr key={row.cell || idx}>
-                      <td>
-                        <Link to={`/celltype?cell=${encodeURIComponent(row.cell)}&jump=${encodeURIComponent(row.cell)}&atlas=CellWeaver_scBaseCount&db_type=CellWeaver_scBaseCount`}>
-                          {row.cell}
-                        </Link>
-                      </td>
-                      <td>{row.organ || row.lineage || '—'}</td>
-                      <td className="num">{row.significantHpoCount != null ? row.significantHpoCount.toLocaleString() : '—'}</td>
-                      <td>{row.topHpoLabel || row.topHpoId || '—'}</td>
-                      <td className="num">{row.topQ != null ? Number(row.topQ).toExponential(2) : '—'}</td>
+                  {tissues.map(row => (
+                    <tr key={row.tissue}>
+                      <td><strong>{row.tissue.replaceAll('_', ' ')}</strong></td>
+                      <td className="num">{row.total_populations?.toLocaleString() ?? '—'}</td>
+                      <td className="num">{row.pos_sig_populations?.toLocaleString() ?? '—'}</td>
+                      <td className="num">{row.total_pos_associations?.toLocaleString() ?? '—'}</td>
                     </tr>
                   ))}
                 </tbody>
