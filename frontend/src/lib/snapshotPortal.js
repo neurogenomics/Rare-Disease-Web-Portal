@@ -8,7 +8,14 @@ export const SNAPSHOT_SCOPE = {
 };
 
 export function normalizeAtlas(value) {
-  return ({ DH: 'DescartesHuman', HCL: 'HumanCellLandscape' })[value] || value || 'DescartesHuman';
+  return ({
+    DH: 'DescartesHuman',
+    HCL: 'HumanCellLandscape',
+    CW: 'CellWeaver_scBaseCount',
+    SCBC: 'CellWeaver_scBaseCount',
+    CellWeaver: 'CellWeaver_scBaseCount',
+    scBaseCount: 'CellWeaver_scBaseCount',
+  })[value] || value || 'DescartesHuman';
 }
 
 export class SnapshotUnavailable extends Error {
@@ -50,7 +57,12 @@ export function legacyCellRow(row, hpoId, terms = {}, severity = {}) {
 }
 
 function knownAtlas(atlas, cells) {
-  if (!Object.hasOwn(cells, atlas)) throw new SnapshotUnavailable(`Atlas ${atlas} is not in the published snapshots.`);
+  if (!Object.hasOwn(cells, atlas)) {
+    if (atlas === 'CellWeaver_scBaseCount') {
+      throw new SnapshotUnavailable('Atlas CellWeaver_scBaseCount (1,226 organ × fine cell-type populations across 26.1M cells) is pre-wired in the UI and awaiting Phase 2 snapshot publication.');
+    }
+    throw new SnapshotUnavailable(`Atlas ${atlas} is not in the published snapshots.`);
+  }
 }
 
 export function createSnapshotPortal(loadJson) {
@@ -162,7 +174,7 @@ export function createSnapshotPortal(loadJson) {
         return source.rows.filter(row => path === '/api/cellByHpoid' || row.atlas === atlas).map(row => ({ ...legacyCellRow(row, hpoId, terms, severity), snapshot_coverage: source._metadata.coverage }));
       }
       if (path === '/api/cell') return cellRows(atlas, params.get('celltype_name'), Number(params.get('q')));
-      if ((match = path.match(/^\/gene(1?)\/(.+)\/(DescartesHuman|HumanCellLandscape|DH|HCL)$/))) return expression(match[2], normalizeAtlas(match[3]), match[1] === '1');
+      if ((match = path.match(/^\/gene(1?)\/(.+)\/(DescartesHuman|HumanCellLandscape|CellWeaver_scBaseCount|DH|HCL|CW|SCBC)$/))) return expression(match[2], normalizeAtlas(match[3]), match[1] === '1');
       if ((match = path.match(/^\/api\/hpo-definitionNew\/(HP:\d{7})$/))) {
         const record = (await severityMap())[match[1]];
         if (!record) throw new SnapshotUnavailable(`Legacy severity record for ${match[1]} is unavailable.`);

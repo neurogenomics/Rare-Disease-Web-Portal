@@ -139,6 +139,12 @@ test('URL parameter parsing and serialization round-trip cleanly and sanitize in
   assert.equal(sanitized.atlas, 'DescartesHuman');
   assert.equal(sanitized.stratDim, 'regulatoryStatus');
   assert.equal(sanitized.page, 1);
+
+  // Pre-wired 3rd atlas and scBaseCount New Cell Types tab round-trip cleanly
+  const scbcState = parseBenchmarkParams('tab=scbasecount&atlas=CellWeaver_scBaseCount');
+  assert.equal(scbcState.tab, 'scbasecount');
+  assert.equal(scbcState.atlas, 'CellWeaver_scBaseCount');
+  assert.equal(serializeBenchmarkParams(scbcState).toString(), 'tab=scbasecount&atlas=CellWeaver_scBaseCount');
 });
 
 test('filterDrilldownRows respects circularity, atlas coverage, separate outcome filters, and deterministic sorting', () => {

@@ -6,6 +6,7 @@
 export const ATLAS_OPTIONS = [
   { id: 'DescartesHuman', label: 'Descartes Human (Fetal)', shortLabel: 'DescartesHuman' },
   { id: 'HumanCellLandscape', label: 'Human Cell Landscape (Adult/Fetal)', shortLabel: 'HumanCellLandscape' },
+  { id: 'CellWeaver_scBaseCount', label: 'CellWeaver scBaseCount (26.1M cells)', shortLabel: 'CellWeaver scBaseCount' },
 ];
 
 export const COHORT_OPTIONS = [
@@ -84,7 +85,7 @@ export const DEFAULT_BENCHMARK_STATE = {
   page: 1,
 };
 
-const VALID_TABS = new Set(['therapy', 'vus-prior']);
+const VALID_TABS = new Set(['therapy', 'vus-prior', 'scbasecount']);
 const VALID_ATLASES = new Set(ATLAS_OPTIONS.map(a => a.id));
 const VALID_COHORTS = new Set(COHORT_OPTIONS.map(c => c.id));
 const VALID_CIRC = new Set(CIRCULARITY_OPTIONS.map(c => c.id));

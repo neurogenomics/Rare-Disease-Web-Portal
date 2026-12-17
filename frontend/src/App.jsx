@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, Link, useLocation } from "react-router-dom";
 import { lazy, Suspense } from "react";
-import PortalHome from "./pages/PortalHome";
-import { Button, Layout, Result } from 'antd';
+import HomePage from "./pages/HomePage";
+import { Button, ConfigProvider, Layout, Result } from 'antd';
 import CustomHeader from './components/utilities/Header';
 import CustomFooter from './components/utilities/Footer';
 const PhenotypePage = lazy(() => import('./pages/PhenotypePage'));
@@ -25,10 +25,20 @@ function ExplorerRoute({ Page }) {
 
 function App() {
     return (
+        <ConfigProvider
+            theme={{
+                token: {
+                    colorPrimary: '#7c3aed',
+                    colorLink: '#6d28d9',
+                    colorLinkHover: '#7c3aed',
+                    borderRadius: 10,
+                },
+            }}
+        >
         <BrowserRouter>
             <Suspense fallback={<Layout style={{minHeight:'100vh'}}><CustomHeader /><Layout.Content style={{padding:24}}><p role="status">Loading portal page…</p></Layout.Content><CustomFooter /></Layout>}>
             <Routes>
-                <Route path="/" element={<PortalHome />} />
+                <Route path="/" element={<HomePage />} />
                 <Route path="/phenotype" element={<ExplorerRoute Page={PhenotypePage} />} />
                 <Route path="/celltype" element={<ExplorerRoute Page={CelltypePage} />} />
                 <Route path="/gene" element={<ExplorerRoute Page={GenePage} />} />
@@ -51,6 +61,7 @@ function App() {
             </Routes>
             </Suspense>
         </BrowserRouter>
+        </ConfigProvider>
     );
 }
 

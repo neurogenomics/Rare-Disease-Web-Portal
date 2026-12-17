@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Breadcrumb, Button, Card, Layout, Tabs } from 'antd';
+import { Breadcrumb, Button, Card, ConfigProvider, Layout, Tabs } from 'antd';
 import CustomHeader from '../components/utilities/Header';
 import CustomFooter from '../components/utilities/Footer';
 import TherapiesPanel from '../components/evidence/TherapiesPanel';
@@ -131,7 +131,7 @@ export default function EvidenceWorkbench({ initialTab = 'therapies' }) {
   };
   useEffect(() => { document.title = `${tabs.find((item) => item.id === tab)?.label || 'Evidence'} · Rare Disease Celltyping Portal`; }, [tab]);
   useEffect(() => { setCopyStatus(''); }, [params]);
-  const activeChips = [['gene', filters.gene], ['hpo', filters.hpo && `${hpoTerms.terms[filters.hpo]?.label || 'Phenotype'} · ${filters.hpo}`], ['disease', filters.disease && `Disease: ${filters.disease}`], ['variant', filters.variant && `ClinVar allele: ${filters.variant}`], ['caseId', filters.caseId && `Published case: ${variantFunctionalEvidence.cases.find(item => item.id === filters.caseId)?.subject?.sourceLabel || filters.caseId}`], ['result', filters.result && `Treatment result: ${filters.result}`], ['cell', filters.cell && `Cell: ${filters.cell.replaceAll('_', ' ')}`], ['atlas', filters.atlas && `Atlas: ${{ DescartesHuman: 'Descartes Human', HumanCellLandscape: 'Human Cell Landscape' }[filters.atlas] || filters.atlas}`], ['search', filters.search]].filter(([, value]) => value);
+  const activeChips = [['gene', filters.gene], ['hpo', filters.hpo && `${hpoTerms.terms[filters.hpo]?.label || 'Phenotype'} · ${filters.hpo}`], ['disease', filters.disease && `Disease: ${filters.disease}`], ['variant', filters.variant && `ClinVar allele: ${filters.variant}`], ['caseId', filters.caseId && `Published case: ${variantFunctionalEvidence.cases.find(item => item.id === filters.caseId)?.subject?.sourceLabel || filters.caseId}`], ['result', filters.result && `Treatment result: ${filters.result}`], ['cell', filters.cell && `Cell: ${filters.cell.replaceAll('_', ' ')}`], ['atlas', filters.atlas && `Atlas: ${{ DescartesHuman: 'Descartes Human', HumanCellLandscape: 'Human Cell Landscape', CellWeaver_scBaseCount: 'CellWeaver scBaseCount' }[filters.atlas] || filters.atlas}`], ['search', filters.search]].filter(([, value]) => value);
   const copyLink = async () => {
     try { await navigator.clipboard.writeText(window.location.href); setCopyStatus('Link copied'); }
     catch { setCopyStatus('Copy the address from your browser'); }
@@ -153,16 +153,34 @@ export default function EvidenceWorkbench({ initialTab = 'therapies' }) {
       <aside className="ev-footer" aria-label="Evidence interpretation limits"><strong>Research evidence and interpretation</strong><button className="ev-text-button" onClick={() => updateFilters({ tab: 'methods' })}>Methods & source coverage →</button><p>Research contexts and requirement assessments do not establish individual treatment suitability. Source dates, experimental scope and missing evidence belong to every conclusion.</p></aside>
     </>;
   const navigationKey = { therapies: 'approved-therapies', variants: 'variants', modalities: 'gene-therapy-targets', methods: 'methods' }[tab];
-  return <Layout className="ev-workbench">
+  return <ConfigProvider theme={{ token: { colorPrimary: '#7c3aed', colorLink: '#6d28d9', colorLinkHover: '#7c3aed', borderRadius: 10 } }}><Layout className="ev-workbench">
     <a className="ev-skip-link" href={`${window.location.pathname}${window.location.search}#ev-workspace`} onClick={(event) => { event.preventDefault(); const workspace = document.getElementById('ev-workspace'); workspace?.focus({ preventScroll: true }); workspace?.scrollIntoView({ block: 'start' }); }}>Skip to evidence</a>
     <CustomHeader activePageKey={navigationKey} />
     <Layout.Content className="ev-main">
       <Breadcrumb className="ev-breadcrumb" items={[{ title: <Link to="/">Home</Link> }, { title: 'Evidence explorer' }]} />
-      <Card className="ev-intro-card"><section className="ev-hero"><div><h1>Evidence explorer</h1><p>Follow the chain between a phenotype, its cells and genes, a specific variant, and the approaches tested in people. Inspect the observations behind each connection.</p></div><div className="ev-hero-aside"><span className="ev-aside-label">Source coverage</span><div><b>{number(coverage.assessments)}</b><span>reviewed treatment cases</span></div><div><b>{number(coverage.genes)}</b><span>genes with ClinVar snapshots</span></div><button className="ev-text-button" onClick={() => updateFilters({ tab: 'methods' })}>See coverage & source dates →</button></div></section></Card>
+      <Card className="ev-intro-card">
+        <section className="ev-hero">
+          <div>
+            <span className="ev-hero-badge">Curated Clinical Evidence · 22 Modality Ledgers</span>
+            <h1>Evidence explorer</h1>
+            <p>Follow the chain between a phenotype, its cells and genes, a specific variant, and the approaches tested in people. Inspect the observations behind each connection.</p>
+          </div>
+          <div className="ev-hero-aside">
+            <span className="ev-aside-label">Source coverage</span>
+            <div><b>{number(coverage.assessments)}</b><span>reviewed treatment cases</span></div>
+            <div><b>{number(coverage.genes)}</b><span>genes with ClinVar snapshots</span></div>
+            <button className="ev-text-button" onClick={() => updateFilters({ tab: 'methods' })}>See coverage &amp; source dates →</button>
+          </div>
+        </section>
+        <details className="ev-hero-disclosure">
+          <summary>Research scope &amp; evidence boundaries (no individual clinical recommendations)</summary>
+          <p>Research contexts and modality requirement ledgers document published evidence and compatibility conditions—never individual treatment suitability. Missing evidence remains explicitly unknown, and ClinVar records remain gene-scoped.</p>
+        </details>
+      </Card>
       {copyStatus && <p className="ev-share-status" role="status">{copyStatus}</p>}
       <Tabs className="ev-portal-tabs" activeKey={tab} onChange={selectTab} onKeyDownCapture={activateFocusedTab} tabBarExtraContent={<Button onClick={copyLink} aria-label="Copy a link to this evidence view">Share view</Button>} items={tabs.map((item) => ({ key: item.id, label: item.label, children: item.id === tab ? content : null }))} />
     </Layout.Content>
     <CustomFooter />
     <TrialDrawer nctId={nctId} onClose={() => setNctId(null)} />
-  </Layout>;
+  </Layout></ConfigProvider>;
 }

@@ -212,3 +212,12 @@ test('new indication genes preserve exact disease routes, while ligand targets n
   }
   assert.deepEqual((await portal.request('/api/network/annotation/INHBA')).diseases, []);
 });
+
+test('pre-wired CellWeaver_scBaseCount atlas normalizes aliases and reports SnapshotUnavailable gracefully before Phase 2 publication', async () => {
+  assert.equal(cellSnapshotPath('CW', 'Brain__Microglia'), '/data/evidence/cells/CellWeaver_scBaseCount/cell-427261696e5f5f4d6963726f676c6961.json');
+  const next = new URL(updatedExplorerUrl('/phenotype', '?jump=HP:0001250&atlas=DescartesHuman', { db_type: 'CW' }), 'http://portal.test');
+  assert.equal(next.searchParams.get('atlas'), 'CellWeaver_scBaseCount');
+  const portal = adapter();
+  await assert.rejects(portal.request('/api/cell/type?db_type=CellWeaver_scBaseCount'), SnapshotUnavailable);
+  await assert.rejects(portal.request('/gene/SCN1A/CellWeaver_scBaseCount'), SnapshotUnavailable);
+});

@@ -228,8 +228,9 @@ export default function GenePage() {
                             theme={{
                                 components: {
                                     Radio: {
-                                        buttonSolidCheckedBg: "#1677ff",
-                                        buttonSolidCheckedHoverBg: "#4096ff",
+                                        buttonSolidCheckedBg: "#7c3aed",
+                                        buttonSolidCheckedHoverBg: "#8b5cf6",
+                                        buttonSolidCheckedActiveBg: "#6d28d9",
                                     },
                                 },
                             }}
@@ -251,6 +252,12 @@ export default function GenePage() {
                                     value="HumanCellLandscape"
                                 >
                                     <CellAtlasSelectionInfo atlasName="HumanCellLandscape" />
+                                </Radio.Button>
+                                <Radio.Button
+                                    className="portal-atlas-option"
+                                    value="CellWeaver_scBaseCount"
+                                >
+                                    <CellAtlasSelectionInfo atlasName="CellWeaver_scBaseCount" />
                                 </Radio.Button>
                             </Radio.Group>
                         </ConfigProvider>

@@ -4,7 +4,11 @@ import { compareCellIdentity, downloadData, getPredictions, toCsv } from '../../
 import { EmptyState, EntityLink, ExplorerLink, StatusBadge } from './EvidenceCommon';
 import { number, useEvidenceJson } from './evidenceUtils';
 
-const atlasNames = { DescartesHuman: 'Descartes Human', HumanCellLandscape: 'Human Cell Landscape' };
+const atlasNames = {
+  DescartesHuman: 'Descartes Human',
+  HumanCellLandscape: 'Human Cell Landscape',
+  CellWeaver_scBaseCount: 'CellWeaver scBaseCount',
+};
 const precise = (value) => typeof value === 'number' && Number.isFinite(value) ? String(value) : 'Unavailable';
 const directionLabel = { positive: 'Positive estimate', negative: 'Negative estimate', zero: 'Zero estimate', unknown: 'Direction unknown' };
 
@@ -18,7 +22,7 @@ export default function AtlasAssociations({ hpoId, atlasIndex, predictions, enga
   const legacy = !entry ? getPredictions(hpoId, predictions) : null;
   return <div className="ev-atlas-associations">
     <div className="ev-inline-heading"><h3>Phenotype–cell associations</h3><span className="ev-mono">{hpoId || 'No endpoint selected'}</span></div>
-    <p className="ev-note">The two atlases are shown separately. These are signed enrichment associations, not evidence that a cell causes the phenotype or mediates treatment benefit. Original numeric precision is retained; the generating model and release lineage remain unknown.</p>
+    <p className="ev-note">Atlases are shown separately. These are signed enrichment associations, not evidence that a cell causes the phenotype or mediates treatment benefit. Original numeric precision is retained; the generating model and release lineage remain unknown.</p>
     {entry && <><div className="ev-atlas-summary">{Object.entries(entry.atlases || {}).map(([atlas, stats]) => <article key={atlas}><span className="ev-field-label">{atlasNames[atlas] || atlas}</span><strong>{number(stats.positiveSignificant)}<span>positive significant</span></strong><div><span>{number(stats.negativeSignificant)} negative significant</span><span>{number(stats.testedRows)} tested cells</span></div><p className="ev-note">{stats.top ? <>Lowest positive q: <b>{stats.top.cell.replaceAll('_', ' ')}</b><br /><span className="ev-mono">q = {precise(stats.top.q)}</span></> : 'No positive significant association in this atlas.'}</p></article>)}</div>
       <div className="ev-notice">{entry.coverage === 'all_tested_rows' ? 'All tested source rows are retained for this phenotype, including nonsignificant and negative estimates.' : 'This file retains all significant source rows. Nonsignificant tested rows are absent from this export; tested counts come from the source matrix.'} A source q value of zero can reflect upstream underflow or rounding and does not mean infinite evidence.</div>
       {loading && <p className="ev-loading" role="status">Loading atlas-specific association rows…</p>}{error && <p className="ev-notice" role="alert">{error} Coverage counts do not substitute for the unavailable row file.</p>}

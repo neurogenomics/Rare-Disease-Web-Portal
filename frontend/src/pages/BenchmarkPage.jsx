@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ConfigProvider } from 'antd';
 import CustomHeader from '../components/utilities/Header.jsx';
 import CustomFooter from '../components/utilities/Footer.jsx';
 import {
@@ -98,8 +99,8 @@ function NullHistogramChart({ title, subtitle, observed, nullStats, nPerms }) {
             y={padT}
             width={Math.max(1, q975X - q025X)}
             height={plotH}
-            fill="#e6f4ff"
-            opacity="0.7"
+            fill="#ede9fe"
+            opacity="0.85"
           />
           {/* Permutation histogram bars */}
           {counts.map((c, i) => {
@@ -113,8 +114,8 @@ function NullHistogramChart({ title, subtitle, observed, nullStats, nPerms }) {
                 y={y}
                 width={Math.max(1, x1 - x0 - 1)}
                 height={padT + plotH - y}
-                fill="#8c9fb8"
-                opacity="0.85"
+                fill="#8b5cf6"
+                opacity="0.62"
               />
             );
           })}
@@ -386,6 +387,52 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
     ci95: row.stats.shiftGeneHubCi95,
     p1s: row.stats.pHubGene1s,
   }));
+
+  if (!atlasMeta) {
+    return (
+      <>
+        <section className="bm-controls" aria-label="Prospective VUS validation controls">
+          <div className="bm-control-group">
+            <span className="bm-control-label">Single-Cell Atlas</span>
+            <div className="bm-segmented" role="group" aria-label="Select atlas for VUS validation">
+              {ATLAS_OPTIONS.map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className="bm-seg-btn"
+                  aria-pressed={atlas === opt.id}
+                  onClick={() => onAtlasChange(opt.id)}
+                >
+                  {opt.shortLabel}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+        <section className="bm-card" role="status">
+          <div className="bm-card-head">
+            <div>
+              <h2>{atlas} Prospective VUS Validation Snapshot Pending</h2>
+              <p>
+                {atlas === 'CellWeaver_scBaseCount'
+                  ? 'CellWeaver scBaseCount (1,226 whole-body organ × fine cell-type populations across 26.1M cells from Arc Institute scBaseCount) is pre-wired in the UI and will populate automatically once Phase 2 prospective VUS benchmark runs are published.'
+                  : `No prospective VUS validation snapshot is published yet for ${atlas}.`}
+              </p>
+            </div>
+            <span className="bm-pill-tag is-purple">Phase 2 Ready</span>
+          </div>
+          <div className="bm-hero-actions">
+            <button type="button" className="bm-btn is-primary" onClick={() => onAtlasChange('DescartesHuman')}>
+              View DescartesHuman
+            </button>
+            <button type="button" className="bm-btn" onClick={() => onAtlasChange('HumanCellLandscape')}>
+              View HumanCellLandscape
+            </button>
+          </div>
+        </section>
+      </>
+    );
+  }
 
   return (
     <>
@@ -796,6 +843,150 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
   );
 }
 
+function ScBaseCountComparisonPanel({ scbcData, scbcLoading, onSwitchTab, onSelectAtlas }) {
+  if (scbcLoading) {
+    return (
+      <div className="bm-status-banner" role="status">
+        Checking for CellWeaver scBaseCount comparison snapshot (<code>scbasecountComparison.json</code>)…
+      </div>
+    );
+  }
+
+  if (scbcData) {
+    const summary = scbcData.summary || {};
+    const newCells = Array.isArray(scbcData.newCellTypes) ? scbcData.newCellTypes : [];
+    const hpoGains = Array.isArray(scbcData.newlyCoveredHpos) ? scbcData.newlyCoveredHpos : [];
+    return (
+      <>
+        <section className="bm-kpi-grid" aria-label="scBaseCount atlas comparison metrics">
+          <div className="bm-kpi">
+            <span className="bm-kpi-label">CellWeaver scBaseCount Populations</span>
+            <span className="bm-kpi-val">{(summary.totalPopulations ?? 1226).toLocaleString()}</span>
+            <span className="bm-kpi-sub">Whole-body organ × fine cell types across 26.1M cells</span>
+          </div>
+          <div className="bm-kpi">
+            <span className="bm-kpi-label">New / Unmatched Cell Types</span>
+            <span className="bm-kpi-val is-pos">{(summary.newCellTypeCount ?? newCells.length).toLocaleString()}</span>
+            <span className="bm-kpi-sub">Populations absent from DescartesHuman (77) &amp; HCL (124)</span>
+          </div>
+          <div className="bm-kpi">
+            <span className="bm-kpi-label">Newly Covered HPO Terms</span>
+            <span className="bm-kpi-val is-pos">{(summary.newlyCoveredHpoCount ?? hpoGains.length).toLocaleString()}</span>
+            <span className="bm-kpi-sub">Phenotypes with |C<sub>t</sub>| &gt; 0 previously unmapped</span>
+          </div>
+          <div className="bm-kpi">
+            <span className="bm-kpi-label">Benchmark Δ vs Baseline</span>
+            <span className="bm-kpi-val">
+              {summary.meanShiftDelta != null ? formatShift(summary.meanShiftDelta) : 'Published'}
+            </span>
+            <span className="bm-kpi-sub">Matched-null comparison vs DescartesHuman / HCL</span>
+          </div>
+        </section>
+
+        {newCells.length > 0 && (
+          <section className="bm-card" aria-label="Newly resolved scBaseCount cell types">
+            <div className="bm-card-head">
+              <div>
+                <h2>Newly Resolved Cell Populations in CellWeaver scBaseCount</h2>
+                <p>
+                  Organ × fine cell-type populations contributing significant HPO phenotype associations (<em>q</em> &lt; 0.05) not resolved in DescartesHuman or HumanCellLandscape.
+                </p>
+              </div>
+              <span className="bm-pill-tag is-purple">CellWeaver_scBaseCount · Live</span>
+            </div>
+            <div className="bm-table-wrap">
+              <table className="bm-table">
+                <thead>
+                  <tr>
+                    <th>Cell Population</th>
+                    <th>Organ / Lineage</th>
+                    <th className="num">Significant HPOs</th>
+                    <th>Top Associated Phenotype</th>
+                    <th className="num">Lowest q</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {newCells.slice(0, 50).map((row, idx) => (
+                    <tr key={row.cell || idx}>
+                      <td>
+                        <Link to={`/celltype?cell=${encodeURIComponent(row.cell)}&jump=${encodeURIComponent(row.cell)}&atlas=CellWeaver_scBaseCount&db_type=CellWeaver_scBaseCount`}>
+                          {row.cell}
+                        </Link>
+                      </td>
+                      <td>{row.organ || row.lineage || '—'}</td>
+                      <td className="num">{row.significantHpoCount != null ? row.significantHpoCount.toLocaleString() : '—'}</td>
+                      <td>{row.topHpoLabel || row.topHpoId || '—'}</td>
+                      <td className="num">{row.topQ != null ? Number(row.topQ).toExponential(2) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <section className="bm-card" aria-label="CellWeaver scBaseCount new cell types readiness">
+      <div className="bm-card-head">
+        <div>
+          <h2>scBaseCount New Cell Types · 3rd Atlas Expansion Slot</h2>
+          <p>
+            Pre-wired for Phase 2 publication of <code>/data/evidence/scbasecountComparison.json</code>, comparing the Arc Institute harmonized <strong>CellWeaver_scBaseCount</strong> whole-body atlas (<strong>1,226 organ × fine cell-type populations across 26.1M cells</strong>) against DescartesHuman (77 fetal cell types) and HumanCellLandscape (124 fetal/adult cell types).
+          </p>
+        </div>
+        <span className="bm-pill-tag is-purple">Phase 2 Slot · Ready</span>
+      </div>
+
+      <div className="bm-scbc-grid">
+        <div className="bm-scbc-tile">
+          <h3>1. Newly Unlocked Organ &amp; Fine Lineages</h3>
+          <p>
+            Highlights adult and rare-tissue populations (retinal, cochlear, renal tubular, peripheral nerve, endocrine, and hematologic subtypes) absent from legacy fetal/coarse atlases.
+          </p>
+        </div>
+        <div className="bm-scbc-tile">
+          <h3>2. Newly Covered HPO Phenotypes</h3>
+          <p>
+            Tracks HPO clinical phenotypes gaining significant positive cell-type associations (<em>q</em> &lt; 0.05) where DescartesHuman and HCL previously had |<em>C<sub>t</sub></em>| = 0.
+          </p>
+        </div>
+        <div className="bm-scbc-tile">
+          <h3>3. Status-Blind &amp; VUS Benchmark Delta</h3>
+          <p>
+            Evaluates therapy-target enrichment and prospective temporal/GenCC/burden VUS shifts side-by-side under identical hubness-matched and within-HPO-branch null models.
+          </p>
+        </div>
+      </div>
+
+      <div className="bm-next-step-callout" style={{ marginTop: 18 }}>
+        <div>
+          <span className="bm-pill-tag is-blue">3rd Atlas Pre-Wired Across Portal</span>
+          <h3>Automatic Hydration Once Phase 2 Snapshots Publish</h3>
+          <p>
+            <code>CellWeaver_scBaseCount</code> is already wired into the Phenotype, Cell Type, Gene, Gene Browser, Discovery, and Benchmark atlas selectors. Publishing <code>scbasecountComparison.json</code> and the Phase 2 expression/association snapshots will populate this tab with zero UI rework.
+          </p>
+        </div>
+        <div className="bm-hero-actions">
+          <button
+            type="button"
+            className="bm-btn is-primary"
+            onClick={() => {
+              onSelectAtlas('DescartesHuman');
+              onSwitchTab('therapy');
+            }}
+          >
+            Inspect Live Therapy Benchmark →
+          </button>
+          <Link className="bm-btn" to="/discover">Open Discovery Query Builder →</Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function circularityBadgeClass(circ) {
   if (circ === 'non_circular') return 'bm-pill-tag is-blue';
   if (circ === 'circular_disease_gene') return 'bm-pill-tag is-purple';
@@ -823,6 +1014,8 @@ export default function BenchmarkPage() {
   const [error, setError] = useState(null);
   const [vusData, setVusData] = useState(null);
   const [vusError, setVusError] = useState(null);
+  const [scbcData, setScbcData] = useState(null);
+  const [scbcLoading, setScbcLoading] = useState(true);
   const [vusCutoff, setVusCutoff] = useState(VUS_CUTOFF_OPTIONS[0].id);
   const [vusGenccExcl, setVusGenccExcl] = useState(VUS_GENCC_EXCL_OPTIONS[0].id);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -851,6 +1044,20 @@ export default function BenchmarkPage() {
       })
       .catch(err => {
         if (!cancelled) setVusError(err.message || 'Unable to load VUS prior validation summary');
+      });
+    fetch('/data/evidence/scbasecountComparison.json')
+      .then(res => (res.ok ? res.json() : null))
+      .then(json => {
+        if (!cancelled) {
+          setScbcData(json);
+          setScbcLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setScbcData(null);
+          setScbcLoading(false);
+        }
       });
     return () => {
       cancelled = true;
@@ -918,6 +1125,16 @@ export default function BenchmarkPage() {
   const denomTotal = Math.max(fullDenom?.totalUnits || 1, 1);
 
   return (
+    <ConfigProvider
+      theme={{
+        token: {
+          colorPrimary: '#7c3aed',
+          colorLink: '#6d28d9',
+          colorLinkHover: '#7c3aed',
+          borderRadius: 10,
+        },
+      }}
+    >
     <div className="bm-page">
       <CustomHeader activePageKey="benchmark" />
       <main className="bm-main">
@@ -926,9 +1143,9 @@ export default function BenchmarkPage() {
           <div className="bm-hero-top">
             <div>
               <div className="bm-kicker">Empirical Validation · Preregistered Protocol</div>
-              <h1>Status-Blind Therapy Benchmark</h1>
+              <h1>Therapy &amp; Prospective VUS Benchmark</h1>
               <p>
-                Evaluates whether cell types positively associated with an HPO clinical phenotype (<em>C<sub>t</sub></em>, <em>q</em> &lt; 0.05) show enriched expression specificity for therapeutic target genes tested for that phenotype—computed strictly status-blind, deduplicated to <code>(molecule, target, HPO)</code>, separated by circularity, and calibrated against 1,000 hubness-matched and within-HPO-branch permutations.
+                Evaluates whether cell types positively associated with an HPO clinical phenotype (<em>C<sub>t</sub></em>, <em>q</em> &lt; 0.05) show enriched expression specificity for therapeutic target genes and unseen post-freeze rare-disease genes—computed strictly status-blind, deduplicated to <code>(molecule, target, HPO)</code>, separated by circularity, and calibrated against 1,000 hubness-matched and within-HPO-branch permutations.
               </p>
             </div>
             <div className="bm-hero-actions">
@@ -943,9 +1160,27 @@ export default function BenchmarkPage() {
               </button>
             </div>
           </div>
+          <div className="bm-hero-stats" aria-label="Benchmark overview">
+            <div className="bm-hero-stat">
+              <strong>3 Atlases Wired</strong>
+              <span>DescartesHuman · HCL · CellWeaver scBaseCount</span>
+            </div>
+            <div className="bm-hero-stat">
+              <strong>{nPerms.toLocaleString()} Permutations</strong>
+              <span>Hubness-matched &amp; within-HPO-branch nulls</span>
+            </div>
+            <div className="bm-hero-stat">
+              <strong>{fullDenom?.totalUnits ? fullDenom.totalUnits.toLocaleString() : 'Tier A + B'}</strong>
+              <span>Deduplicated clinical (molecule, target, HPO) units</span>
+            </div>
+            <div className="bm-hero-stat">
+              <strong>Stage 1 Suite</strong>
+              <span>Temporal HPO · GenCC neg. control · Burden cohorts</span>
+            </div>
+          </div>
         </section>
 
-        {/* Top-level Benchmark Tabs (including Phase 2 VUS Prior Validation Slot) */}
+        {/* Top-level Benchmark Tabs */}
         <nav className="bm-page-tabs" role="tablist" aria-label="Benchmark modules">
           <button
             type="button"
@@ -966,6 +1201,18 @@ export default function BenchmarkPage() {
           >
             Prospective Disease-Gene &amp; VUS Prior Validation
             <span className="bm-pill-tag is-green">Live · Stage 1 Suite</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={state.tab === 'scbasecount'}
+            className="bm-page-tab"
+            onClick={() => updateState({ tab: 'scbasecount' })}
+          >
+            scBaseCount New Cell Types
+            <span className={`bm-pill-tag ${scbcData ? 'is-green' : 'is-purple'}`}>
+              {scbcData ? 'Live · 1,226 Populations' : 'Phase 2 Ready · 26.1M Cells'}
+            </span>
           </button>
         </nav>
 
@@ -995,20 +1242,33 @@ export default function BenchmarkPage() {
           />
         )}
 
+        {/* TAB 3: scBaseCount New Cell Types */}
+        {state.tab === 'scbasecount' && (
+          <ScBaseCountComparisonPanel
+            scbcData={scbcData}
+            scbcLoading={scbcLoading}
+            onSwitchTab={tab => updateState({ tab })}
+            onSelectAtlas={atlas => updateState({ atlas })}
+          />
+        )}
+
         {/* TAB 1: Status-Blind Therapy Benchmark */}
         {state.tab === 'therapy' && data && (
           <>
-            {/* Explicit Disclosure of Prior Biased ttd_check.R Findings */}
-            <details className="bm-disclosure" open>
+            {/* Compact Collapsible Disclosure of Prior Biased ttd_check.R Findings */}
+            <details className="bm-disclosure">
               <summary>
                 <span>
                   Methodological disclosure: Why this replaces the prior row-level <code>ttd_check.R</code> analysis (<code>docs/statistical-audit.md</code> #1–#3)
                 </span>
-                {invariance?.verified && (
-                  <span className="bm-pill-tag is-green">
-                    Programmatic Status-Blindness Invariance Verified ✓ ({invariance.testedUnits.toLocaleString()} units)
-                  </span>
-                )}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {invariance?.verified && (
+                    <span className="bm-pill-tag is-green">
+                      Status-Blindness Invariance Verified ✓ ({invariance.testedUnits.toLocaleString()} units)
+                    </span>
+                  )}
+                  <span className="bm-disclosure-toggle">Expand details ▾</span>
+                </span>
               </summary>
               <div className="bm-disclosure-grid">
                 {(data.priorAuditDisclosure?.findings || []).map(item => (
@@ -1086,6 +1346,34 @@ export default function BenchmarkPage() {
               </div>
             </section>
 
+            {/* Graceful Pending Notice for Pre-Wired 3rd Atlas */}
+            {!data.atlases?.[state.atlas] ? (
+              <section className="bm-card" role="status">
+                <div className="bm-card-head">
+                  <div>
+                    <h2>{state.atlas} Therapy Benchmark Snapshot Pending</h2>
+                    <p>
+                      {state.atlas === 'CellWeaver_scBaseCount'
+                        ? 'CellWeaver scBaseCount (1,226 whole-body organ × fine cell-type populations across 26.1M cells from Arc Institute scBaseCount) is pre-wired in the UI and awaiting Phase 2 status-blind benchmark publication.'
+                        : `No therapy benchmark snapshot is published yet for ${state.atlas}.`}
+                    </p>
+                  </div>
+                  <span className="bm-pill-tag is-purple">Phase 2 Ready</span>
+                </div>
+                <div className="bm-hero-actions">
+                  <button type="button" className="bm-btn is-primary" onClick={() => updateState({ atlas: 'DescartesHuman' })}>
+                    View DescartesHuman
+                  </button>
+                  <button type="button" className="bm-btn" onClick={() => updateState({ atlas: 'HumanCellLandscape' })}>
+                    View HumanCellLandscape
+                  </button>
+                  <button type="button" className="bm-btn" onClick={() => updateState({ tab: 'scbasecount' })}>
+                    Open scBaseCount New Cell Types Tab →
+                  </button>
+                </div>
+              </section>
+            ) : (
+            <>
             {/* Denominator Accounting Bar */}
             {fullDenom && (
               <section className="bm-denom-card" aria-label="Full cohort denominator accounting">
@@ -1101,29 +1389,29 @@ export default function BenchmarkPage() {
                   <div
                     style={{
                       width: `${((fullDenom.circularityCounts?.non_circular || 0) / denomTotal) * 100}%`,
-                      background: '#1677ff',
+                      background: '#7c3aed',
                     }}
                     title={`Non-Circular: ${fullDenom.circularityCounts?.non_circular}`}
                   />
                   <div
                     style={{
                       width: `${((fullDenom.circularityCounts?.circular_disease_gene || 0) / denomTotal) * 100}%`,
-                      background: '#722ed1',
+                      background: '#c084fc',
                     }}
                     title={`Circular Disease Gene: ${fullDenom.circularityCounts?.circular_disease_gene}`}
                   />
                   <div
                     style={{
                       width: `${((fullDenom.circularityCounts?.unmatched_target || 0) / denomTotal) * 100}%`,
-                      background: '#bfbfbf',
+                      background: '#cbd5e1',
                     }}
                     title={`Unmatched Target: ${fullDenom.circularityCounts?.unmatched_target}`}
                   />
                 </div>
                 <div className="bm-denom-legend">
-                  <span><i className="bm-dot" style={{ background: '#1677ff' }} />Non-Circular: {(fullDenom.circularityCounts?.non_circular || 0).toLocaleString()}</span>
-                  <span><i className="bm-dot" style={{ background: '#722ed1' }} />Circular Disease Gene: {(fullDenom.circularityCounts?.circular_disease_gene || 0).toLocaleString()}</span>
-                  <span><i className="bm-dot" style={{ background: '#bfbfbf' }} />Unmatched Target (absent from atlas): {(fullDenom.circularityCounts?.unmatched_target || 0).toLocaleString()}</span>
+                  <span><i className="bm-dot" style={{ background: '#7c3aed' }} />Non-Circular: {(fullDenom.circularityCounts?.non_circular || 0).toLocaleString()}</span>
+                  <span><i className="bm-dot" style={{ background: '#c084fc' }} />Circular Disease Gene: {(fullDenom.circularityCounts?.circular_disease_gene || 0).toLocaleString()}</span>
+                  <span><i className="bm-dot" style={{ background: '#cbd5e1' }} />Unmatched Target (absent from atlas): {(fullDenom.circularityCounts?.unmatched_target || 0).toLocaleString()}</span>
                   <span>In-atlas with no significant positive cells (|C<sub>t</sub>|=0): {(fullDenom.noSignificantCellsUnits || 0).toLocaleString()}</span>
                   {state.cohort === 'tier_a_curated' && (
                     <span>
@@ -1535,10 +1823,13 @@ export default function BenchmarkPage() {
                 <span>Seeds: <code>hub={data.parameters?.seeds?.hubnessNull}</code>, <code>branch={data.parameters?.seeds?.branchSwapNull}</code></span>
               </div>
             </section>
+            </>
+            )}
           </>
         )}
       </main>
       <CustomFooter />
     </div>
+    </ConfigProvider>
   );
 }

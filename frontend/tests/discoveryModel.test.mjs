@@ -193,6 +193,12 @@ test('URL param parse/serialize round-trips cleanly and clamps unsafe values', (
   assert.equal(sanitized.aavCapacityBp, 500);
   assert.equal(sanitized.minPercentile, 100);
   assert.equal(sanitized.cargoFilter, 'all');
+
+  // Pre-wired CellWeaver_scBaseCount atlas and aliases round-trip cleanly
+  assert.equal(parseDiscoveryParams('atlas=CellWeaver_scBaseCount').atlas, 'CellWeaver_scBaseCount');
+  assert.equal(parseDiscoveryParams('db_type=CW').atlas, 'CellWeaver_scBaseCount');
+  assert.equal(parseDiscoveryParams('atlas=SCBC').atlas, 'CellWeaver_scBaseCount');
+  assert.equal(serializeDiscoveryParams({ atlas: 'CellWeaver_scBaseCount' }).get('atlas'), 'CellWeaver_scBaseCount');
 });
 
 test('formula-safe CSV and JSON export neutralize spreadsheet formulas and stamp ClinVar scope', () => {

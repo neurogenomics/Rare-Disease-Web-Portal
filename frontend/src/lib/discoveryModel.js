@@ -16,7 +16,7 @@ import { modalities } from './modalityModel.js';
 import { toCsv } from './evidenceModel.js';
 
 export const CLINVAR_SCOPE = 'gene_scoped_clinvar_not_phenotype_assigned';
-export const ATLASES = ['DescartesHuman', 'HumanCellLandscape'];
+export const ATLASES = ['DescartesHuman', 'HumanCellLandscape', 'CellWeaver_scBaseCount'];
 export const VARIANT_CLASSES = ['plof', 'missense', 'splice', 'inframe', 'structural_cnv', 'other'];
 export const VARIANT_CLASS_INDEX = Object.fromEntries(VARIANT_CLASSES.map((name, index) => [name, index]));
 
@@ -819,9 +819,11 @@ export function parseDiscoveryParams(search = '') {
   const rawAtlas = params.get('atlas') || params.get('db_type') || '';
   const atlas = rawAtlas === 'HCL' || rawAtlas === 'HumanCellLandscape'
     ? 'HumanCellLandscape'
-    : rawAtlas === 'DH' || rawAtlas === 'DescartesHuman'
-      ? 'DescartesHuman'
-      : DEFAULT_DISCOVERY_QUERY.atlas;
+    : rawAtlas === 'CW' || rawAtlas === 'SCBC' || rawAtlas === 'CellWeaver' || rawAtlas === 'CellWeaver_scBaseCount'
+      ? 'CellWeaver_scBaseCount'
+      : rawAtlas === 'DH' || rawAtlas === 'DescartesHuman'
+        ? 'DescartesHuman'
+        : DEFAULT_DISCOVERY_QUERY.atlas;
 
   const rawHpo = (params.get('hpo') || '').trim().toUpperCase();
   const hpo = /^HP:\d{7}$/.test(rawHpo) ? rawHpo : '';

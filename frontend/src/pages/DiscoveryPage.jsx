@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Breadcrumb, Drawer, Layout } from 'antd';
+import { Breadcrumb, ConfigProvider, Drawer, Layout } from 'antd';
 import CustomHeader from '../components/utilities/Header';
 import CustomFooter from '../components/utilities/Footer';
 import { downloadData, formatQ } from '../lib/evidenceModel';
@@ -445,7 +445,23 @@ export default function DiscoveryPage() {
     return match?.id || null;
   }, [query]);
 
+  const atlasLabel = a => ({
+    DescartesHuman: 'DescartesHuman (77 fetal cells)',
+    HumanCellLandscape: 'HumanCellLandscape (124 fetal/adult cells)',
+    CellWeaver_scBaseCount: 'CellWeaver scBaseCount (1,226 populations · 26.1M cells)',
+  }[a] || a);
+
   return (
+    <ConfigProvider
+      theme={{
+        token: {
+          colorPrimary: '#7c3aed',
+          colorLink: '#6d28d9',
+          colorLinkHover: '#7c3aed',
+          borderRadius: 10,
+        },
+      }}
+    >
     <Layout className="disc-page">
       <CustomHeader activePageKey="discover" />
       <main className="disc-main">
@@ -456,7 +472,7 @@ export default function DiscoveryPage() {
           ]}
         />
 
-        <section className="disc-card">
+        <section className="disc-card disc-card--hero">
           <div className="disc-hero">
             <div>
               <span className="disc-eyebrow">Genome-wide hypothesis builder · 3-state gate ledger</span>
@@ -480,9 +496,14 @@ export default function DiscoveryPage() {
               </div>
             </div>
           </div>
-          <div className="disc-notice">
-            <strong>Epistemic boundaries:</strong> Missing or uncurated evidence stays <strong>unknown</strong> (never promoted to supported or contradicted). ClinVar assertions are strictly gene-scoped (<span className="disc-mono">{CLINVAR_SCOPE}</span>); zero ClinVar LoF records never proves LoF cannot cause disease. Ordering is strictly lexicographic with no fabricated probabilities.
-          </div>
+          <details className="disc-disclosure">
+            <summary>
+              <span>Epistemic boundaries &amp; 3-state gate rules (gene-scoped ClinVar, lexicographic ranking)</span>
+            </summary>
+            <div className="disc-disclosure-body">
+              <strong>Epistemic boundaries:</strong> Missing or uncurated evidence stays <strong>unknown</strong> (never promoted to supported or contradicted). ClinVar assertions are strictly gene-scoped (<span className="disc-mono">{CLINVAR_SCOPE}</span>); zero ClinVar LoF records never proves LoF cannot cause disease. Ordering is strictly lexicographic with no fabricated probabilities.
+            </div>
+          </details>
         </section>
 
         <section className="disc-card" aria-label="Quick discovery presets">
@@ -532,7 +553,7 @@ export default function DiscoveryPage() {
               >
                 {ATLASES.map(a => (
                   <option key={a} value={a}>
-                    {a === 'DescartesHuman' ? 'DescartesHuman (77 fetal cells)' : 'HumanCellLandscape (124 cells)'}
+                    {atlasLabel(a)}
                   </option>
                 ))}
               </select>
@@ -656,6 +677,15 @@ export default function DiscoveryPage() {
               </select>
             </div>
           </div>
+
+          {!loadingExpr && !expressionData && (
+            <div className="disc-notice disc-notice--atlas" role="status">
+              <strong>{query.atlas} expression snapshot pending:</strong>{' '}
+              {query.atlas === 'CellWeaver_scBaseCount'
+                ? 'CellWeaver scBaseCount (1,226 organ × fine cell-type populations across 26.1M cells) is pre-wired in the UI and awaiting Phase 2 expression snapshot publication. Phenotype, ClinVar, CDS cargo, mechanism, and ClinGen dosage gates continue to evaluate cleanly while the cell context gate remains unknown.'
+                : `Expression specificity matrix for ${query.atlas} is currently unavailable; the cell context gate remains unknown.`}
+            </div>
+          )}
 
           {query.hpo && (
             <div className="disc-top-cells">
@@ -1102,5 +1132,6 @@ export default function DiscoveryPage() {
 
       <CustomFooter />
     </Layout>
+    </ConfigProvider>
   );
 }
