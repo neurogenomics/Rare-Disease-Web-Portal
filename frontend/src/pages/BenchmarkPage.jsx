@@ -924,7 +924,7 @@ function ScBaseCountComparisonPanel({ scbcData, scbcLoading, onSwitchTab }) {
             <span className="bm-kpi-label">Significant Associations (q &lt; 0.05)</span>
             <span className="bm-kpi-val">{(primary.positive_sig_pairs?.toLocaleString() ?? '—')}</span>
             <span className="bm-kpi-sub">
-              Positive pairs (+{(primary.negative_sig_pairs?.toLocaleString() ?? '—')} negative) · {(identity.auditedKeep1Genes?.toLocaleString() ?? '—')} keep=1 genes · OLS spot check {ols.portal_active_min_genes4?.passed ? '✓' : '—'}
+              Positive pairs · {(identity.auditedKeep1Genes?.toLocaleString() ?? '—')} keep=1 genes · OLS spot check {ols.portal_active_min_genes4?.passed ? '✓' : '—'}
             </span>
           </div>
         </section>
@@ -973,7 +973,6 @@ function ScBaseCountComparisonPanel({ scbcData, scbcLoading, onSwitchTab }) {
                   <th className="num">HPOs with |C<sub>t</sub>| &gt; 0</th>
                   <th className="num">Shared-Tested Pos HPOs (n={(shared.n_shared_tested_hpos?.toLocaleString() ?? '—')})</th>
                   <th className="num">Positive Sig Pairs</th>
-                  <th className="num">Negative Sig Pairs</th>
                 </tr>
               </thead>
               <tbody>
@@ -984,7 +983,6 @@ function ScBaseCountComparisonPanel({ scbcData, scbcLoading, onSwitchTab }) {
                   <td className="num">{(existing.DescartesHuman?.hpo_terms_with_pos_sig?.toLocaleString() ?? '—')}</td>
                   <td className="num">{(shared.DescartesHuman_pos_hpos?.toLocaleString() ?? '—')} ({shared.n_shared_tested_hpos && shared.DescartesHuman_pos_hpos != null ? (100 * shared.DescartesHuman_pos_hpos / shared.n_shared_tested_hpos).toFixed(1) : '—'}%)</td>
                   <td className="num">{(existing.DescartesHuman?.positive_sig_pairs?.toLocaleString() ?? '—')}</td>
-                  <td className="num">{(existing.DescartesHuman?.negative_sig_pairs?.toLocaleString() ?? '—')}</td>
                 </tr>
                 <tr>
                   <td><strong>HumanCellLandscape</strong> <span className="bm-pill-tag">Fetal/Adult</span></td>
@@ -993,7 +991,6 @@ function ScBaseCountComparisonPanel({ scbcData, scbcLoading, onSwitchTab }) {
                   <td className="num">{(existing.HumanCellLandscape?.hpo_terms_with_pos_sig?.toLocaleString() ?? '—')}</td>
                   <td className="num">{(shared.HumanCellLandscape_pos_hpos?.toLocaleString() ?? '—')} ({shared.n_shared_tested_hpos && shared.HumanCellLandscape_pos_hpos != null ? (100 * shared.HumanCellLandscape_pos_hpos / shared.n_shared_tested_hpos).toFixed(1) : '—'}%)</td>
                   <td className="num">{(existing.HumanCellLandscape?.positive_sig_pairs?.toLocaleString() ?? '—')}</td>
-                  <td className="num">{(existing.HumanCellLandscape?.negative_sig_pairs?.toLocaleString() ?? '—')}</td>
                 </tr>
                 <tr>
                   <td><strong>Descartes + HCL Union</strong> <span className="bm-pill-tag">Baseline 2 Atlases</span></td>
@@ -1001,7 +998,6 @@ function ScBaseCountComparisonPanel({ scbcData, scbcLoading, onSwitchTab }) {
                   <td className="num">{(existing.DescartesHuman_plus_HumanCellLandscape_union?.tested_hpo_terms_union?.toLocaleString() ?? '—')}</td>
                   <td className="num">{(existing.DescartesHuman_plus_HumanCellLandscape_union?.hpo_terms_with_pos_sig_union?.toLocaleString() ?? '—')}</td>
                   <td className="num">{(shared.Descartes_or_HCL_pos_hpos?.toLocaleString() ?? '—')} ({shared.n_shared_tested_hpos && shared.Descartes_or_HCL_pos_hpos != null ? (100 * shared.Descartes_or_HCL_pos_hpos / shared.n_shared_tested_hpos).toFixed(1) : '—'}%)</td>
-                  <td className="num">—</td>
                   <td className="num">—</td>
                 </tr>
                 <tr>
@@ -1011,7 +1007,6 @@ function ScBaseCountComparisonPanel({ scbcData, scbcLoading, onSwitchTab }) {
                   <td className="num"><strong>{(primary.hpo_terms_with_pos_sig?.toLocaleString() ?? '—')}</strong></td>
                   <td className="num"><strong>{(shared.CellWeaver_scBaseCount_pos_hpos?.toLocaleString() ?? '—')} ({shared.n_shared_tested_hpos && shared.CellWeaver_scBaseCount_pos_hpos != null ? (100 * shared.CellWeaver_scBaseCount_pos_hpos / shared.n_shared_tested_hpos).toFixed(1) : '—'}%)</strong></td>
                   <td className="num"><strong>{(primary.positive_sig_pairs?.toLocaleString() ?? '—')}</strong></td>
-                  <td className="num">{(primary.negative_sig_pairs?.toLocaleString() ?? '—')}</td>
                 </tr>
                 <tr>
                   <td><strong>3-Atlas Portal Union</strong> <span className="bm-pill-tag is-green">+{(newly.total_newly_celltyped?.toLocaleString() ?? '—')} HPOs</span></td>
@@ -1019,7 +1014,6 @@ function ScBaseCountComparisonPanel({ scbcData, scbcLoading, onSwitchTab }) {
                   <td className="num">{(existing.DescartesHuman_plus_HumanCellLandscape_union?.tested_hpo_terms_union + newly.not_tested_in_descartes_or_hcl).toLocaleString()}</td>
                   <td className="num"><strong>{(union3.hpo_terms_with_pos_sig_union_3_atlases?.toLocaleString() ?? '—')}</strong></td>
                   <td className="num"><strong>{(shared.union_3_atlases_pos_hpos?.toLocaleString() ?? '—')} ({shared.n_shared_tested_hpos && shared.union_3_atlases_pos_hpos != null ? (100 * shared.union_3_atlases_pos_hpos / shared.n_shared_tested_hpos).toFixed(1) : '—'}%)</strong></td>
-                  <td className="num">—</td>
                   <td className="num">—</td>
                 </tr>
               </tbody>
@@ -1411,7 +1405,7 @@ export default function BenchmarkPage() {
               <button type="button" className="bm-btn" onClick={handleCopyShareUrl}>
                 {copiedUrl ? 'Link copied ✓' : 'Copy share link'}
               </button>
-              {state.tab === 'scbasecount' && <Link className="bm-btn is-primary" to="/compare">Browse all gains →</Link>}
+              {state.tab === 'scbasecount' && <Link className="bm-btn is-primary" to="/phenotype">Browse all gains →</Link>}
               {state.tab !== 'therapy' && <a className="bm-btn" download href={state.tab === 'scbasecount' ? '/data/evidence/scbasecountComparison.json' : '/data/evidence/vusPriorSummary.json'}>Download summary</a>}
               {state.tab === 'therapy' && <><button type="button" className="bm-btn" onClick={handleExportCsv} disabled={!data}>
                 Export CSV ({filteredRows.length.toLocaleString()})

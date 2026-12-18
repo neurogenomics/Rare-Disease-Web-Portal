@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createSnapshotPortal, atlasTermAvailability, cellSnapshotPath, cellSnapshotFilename, SnapshotUnavailable } from '../src/lib/snapshotPortal.js';
+import { createSnapshotPortal, usesCellWeaverSnapshot, atlasTermAvailability, cellSnapshotPath, cellSnapshotFilename, SnapshotUnavailable } from '../src/lib/snapshotPortal.js';
 import { updatedExplorerUrl, urlSetter } from '../src/scripts/urlHandlers.js';
 import { appendSignificantCellRows } from '../../scripts/publish_cell_snapshots.mjs';
 
@@ -87,7 +87,7 @@ test('atlas availability separates unavailable coverage from measured no qualify
   assert.equal(atlasTermAvailability(null, 'DH'), null);
   assert.equal(atlasTermAvailability({ coverage: 'all_significant_rows', atlases: { DescartesHuman: { testedRows: 12 } } }, 'DH'), null);
   assert.equal(atlasTermAvailability({ coverage: 'all_tested_rows', atlases: { DescartesHuman: { testedRows: 12 } } }, 'DH'), false);
-  assert.equal(atlasTermAvailability({ coverage: 'all_tested_rows', atlases: { DescartesHuman: { testedRows: 12, negativeSignificant: 1 } } }, 'DH'), true);
+  assert.equal(atlasTermAvailability({ coverage: 'all_tested_rows', atlases: { DescartesHuman: { testedRows: 12, positiveSignificant: 0, negativeSignificant: 1 } } }, 'DH'), false);
 });
 
 test('reverse cell lookup never widens bounded coverage or aliases a cell label', async () => {
@@ -226,4 +226,14 @@ test('CellWeaver_scBaseCount atlas normalizes aliases and serves live published 
   assert.ok(reverse.some(row => row.hpo_id === 'HP:0001638'));
   const expr = await portal.request('/gene/SCN1A/CellWeaver_scBaseCount');
   assert.equal(expr.length, 1226);
+});
+
+test('the two-atlas API never receives CellWeaver explorer requests', () => {
+  for (const path of ['/api/cell', '/api/cell/type', '/api/cellByHpoid1', '/api/hpjFiltered']) {
+    assert.equal(usesCellWeaverSnapshot(path + '?db_type=CW'), true);
+    assert.equal(usesCellWeaverSnapshot(path + '?db_type=HCL'), false);
+  }
+  assert.equal(usesCellWeaverSnapshot('/gene1/Heart%3A%20Cardiomyocyte/CellWeaver_scBaseCount'), true);
+  assert.equal(usesCellWeaverSnapshot('/gene1/Heart%3A%20Cardiomyocyte/DescartesHuman'), false);
+  assert.equal(usesCellWeaverSnapshot('/api/severity?db_type=CW'), false);
 });

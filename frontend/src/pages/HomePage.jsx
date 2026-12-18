@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { phenotypeHref } from "../lib/atlasComparison";
 import BackgroundAnimation from "../components/BackgroundAnimation";
 import { Layout } from "antd";
 import Header from "../components/utilities/Header";
@@ -30,7 +31,7 @@ const searchOptions = [
         title: "Phenotype",
         icon: <BsFileEarmarkMedicalFill />,
         description:
-            "Search an HPO phenotype term to inspect signed cell-type associations, diseases, and genes",
+            "Search an HPO phenotype term to inspect positive cell-type enrichments, diseases, and genes",
         path: "/phenotype",
     },
     {
@@ -191,11 +192,11 @@ export default function HomePage() {
                             <p>Start with a phenotype. Compare the strongest signals across three single-cell atlases, then follow the genes into variant and treatment evidence.</p>
                             <AtlasSearch catalogue={catalogue}/>
                             <div className="atlas-examples">
-                                <Link to="/compare?hpo=HP:0001638">Cardiomyopathy</Link>
-                                <Link to="/compare?hpo=HP:0000556">Retinal dystrophy</Link>
-                                <Link to="/compare?hpo=HP:0005110">Atrial fibrillation</Link>
+                                <Link to={phenotypeHref('HP:0001638')}>Cardiomyopathy</Link>
+                                <Link to={phenotypeHref('HP:0000556')}>Retinal dystrophy</Link>
+                                <Link to={phenotypeHref('HP:0005110')}>Atrial fibrillation</Link>
                             </div>
-                            <Link className="atlas-new" to="/compare">Explore what scBaseCount adds →</Link>
+                            <Link className="atlas-new" to="/phenotype">Explore what scBaseCount adds →</Link>
                             <button onClick={() => refSearch.current?.scrollIntoView()}>All tools <KeyboardArrowDown/></button>
                         </div>
                     </section>

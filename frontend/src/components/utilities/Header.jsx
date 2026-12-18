@@ -10,7 +10,6 @@ const { Header } = Layout;
 
 const KEY_TO_PATH = {
     home: "/",
-    compare: "/compare",
     phenotype: "/phenotype",
     celltype: "/celltype",
     gene: "/gene",
@@ -32,7 +31,6 @@ const MENU_ITEMS = [
         key: "explore",
         label: "Explore",
         children: [
-            { key: "compare", label: "Compare Atlases" },
             { key: "phenotype", label: "By Phenotype" },
             { key: "celltype", label: "By Cell Type" },
             { key: "gene", label: "By Gene" },
@@ -58,7 +56,6 @@ const MENU_ITEMS = [
 
 function inferActiveKey(pathname, search) {
     if (pathname === "/") return "home";
-    if (pathname === "/compare") return "compare";
     if (pathname.startsWith("/phenotype")) return "phenotype";
     if (pathname.startsWith("/celltype")) return "celltype";
     if (pathname.startsWith("/gene-browser")) return "gene-browser";

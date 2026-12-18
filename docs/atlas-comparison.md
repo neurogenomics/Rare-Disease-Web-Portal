@@ -1,8 +1,10 @@
 # Comparing atlas associations
 
-The home search opens `/compare?hpo=HP:0005110`. The three columns preserve atlas-specific labels. A cell opens the original reverse explorer. **Inspect genes** carries the HPO ID, cell and atlas into Discovery. A negative estimate indicates the direction of the association. It cannot establish protection. The comparison uses the build's published snapshots even when the legacy pages are API-backed.
+Home search, examples and the phenotype tree open the same explorer at `/phenotype?jump=HP:0001638&db_type=CW`. Saved `/compare?hpo=…` links redirect there with the requested ID. In **Cell Associations**, choose an atlas to see the full table for the same phenotype. Open the cell label for the reciprocal phenotype list, or **Inspect genes** for Discovery. Both preserve the exact atlas and cell. Switching atlases clears the prior cell. A cell link without an explicit atlas retains the historical Descartes default.
 
-`/compare` lists every active clinical term gaining a positive result at q < 0.05. Previously tested requires coverage in at least one earlier atlas. New coverage requires no recorded test in either earlier atlas. Tissue searches on this list match the leading population. Equal q values within a result are ordered by effect magnitude, then label. Reported zeros are numerical underflow. The signed CSV follows the selected direction.
+Positive enrichment requires a finite estimate above zero and a finite q in [0, 0.05). The reverse explorer can apply a narrower threshold. Displayed atlas results and exports use positive rows. The underlying signed snapshots and benchmark controls are unchanged. Reported q values of zero can reflect numerical underflow. They stay in the table and are omitted from the log chart. The three-atlas summary and CellWeaver requests use published snapshots, including in API-backed builds where the original server only supports two atlases.
+
+`/phenotype` (formerly `/compare`) includes all gains below the phenotype examples. Each gain has a positive CellWeaver result and no positive result in either earlier atlas. Previously tested requires coverage in at least one earlier atlas. New coverage requires no recorded test in either earlier atlas. Tissue searches on this list match the leading population. Equal q values within a result are ordered by effect magnitude, then label.
 
 ## Reproduction
 

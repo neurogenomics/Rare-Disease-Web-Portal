@@ -1,39 +1,15 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import Header from '../components/utilities/Header';
+import { Link } from 'react-router-dom';
+import { USE_PORTAL_SNAPSHOTS } from '../lib/portalAPI';
+import { Button } from 'antd';
 import { useCatalogue, requestJson } from '../lib/useCatalogue';
-import AtlasSearch from '../components/AtlasSearch';
-import { CW, sources, rankedRows } from '../lib/atlasComparison';
+import { CW, sources, rankedRows, phenotypeHref } from '../lib/atlasComparison';
 import { downloadData, toCsv } from '../lib/evidenceModel';
 
 const qLabel = value => value === 0 ? 'underflow' : value.toExponential(2);
-const name = atlas => atlas === CW ? 'CellWeaver · scBaseCount' : atlas;
+const name = atlas => atlas === CW ? 'CellWeaver · scBaseCount' : atlas === 'DescartesHuman' ? 'Descartes Human' : 'Human Cell Landscape';
 const status = {previously_tested: 'Previously tested', new_coverage: 'New coverage'};
-
-function Populations({atlas, term, rows, sign}) {
-  const [limit, setLimit] = useState(5);
-  const count = term.positive[sources.indexOf(atlas)];
-  const ranked = rankedRows(rows, atlas, sign);
-  const recorded = count !== null;
-  const path = atlas === CW ? term.cw : term.legacy;
-  return <article className="ac-column">
-    <h2>{name(atlas)}</h2>
-    <p>{!recorded ? 'Coverage unavailable' : ranked.length + (sign === 1 ? ' positive' : ' negative') + ' populations'}</p>
-    {recorded && !ranked.length && <p>No {sign === 1 ? 'positive' : 'negative'} result at q &lt; 0.05.</p>}
-    {ranked.slice(0, limit).map((row,i) => <div className="ac-rank" key={row.cell}>
-      <span>{i+1}</span>
-      <div>
-        <Link to={'/celltype?' + new URLSearchParams({jump:row.cell, db_type:atlas})}>{row.cell.replaceAll('_',' ')}</Link>
-        <div className="ac-values">β {row.estimate.toPrecision(3)} · q {qLabel(row.q)}</div>
-        <div className="ac-scale"><div style={{width: Math.min(100,100 * Math.abs(row.estimate))+'%'}} /></div>
-        <Link className="ac-query" to={'/discover?' + new URLSearchParams({hpo:term.id, atlas, cell:row.cell})}>Inspect genes →</Link>
-      </div>
-    </div>)}
-    {limit < ranked.length && <button onClick={() => setLimit(limit + 25)}>Show more</button>}
-    {recorded && path && <Link className="ac-link" to={'/phenotype?jump='+term.id+'&db_type='+atlas}>View phenotype →</Link>}
-  </article>;
-}
 
 function Sensitivity({test, data}) {
   return <section className="ac-test">
@@ -51,8 +27,7 @@ function Sensitivity({test, data}) {
   </section>;
 }
 
-function Result({term, check, data}) {
-  const [sign, setSign] = useState(1);
+function Result({term, check, data, atlas, select}) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
     let active = true;
@@ -67,22 +42,34 @@ function Result({term, check, data}) {
   }, [term]);
   const test = check?.[term.id];
   if (rows === false) return <p role="alert">The atlas rows are incomplete or unavailable. Reload to retry.</p>;
-  if (!rows) return <p role="status">Loading signed associations…</p>;
-  const output = sources.flatMap(atlas => rankedRows(rows, atlas, sign).map(r => ({
+  if (!rows) return <p role="status">Loading positive enrichments…</p>;
+  const output = sources.flatMap(atlas => rankedRows(rows, atlas).map(r => ({
     hpo:term.id, label:term.label, atlas, cell:r.cell, estimate:r.estimate, q:r.q,
     source:atlas === CW ? term.cw : term.legacy,
   })));
   return <>
     <div className="ac-tools">
-      <div>{[1,-1].map(s => <button key={s} aria-pressed={sign === s} onClick={() => setSign(s)}>
-        {s === 1 ? 'Positive' : 'Negative'}
-      </button>)}</div>
-      <button disabled={!output.length} onClick={() => downloadData(term.id.replace(':','-')+(sign===1?'-positive':'-negative')+'.csv',
-        toCsv(output,Object.keys(output[0])), 'text/csv')}>Export {output.length} rows ↓</button>
+      <strong>Positive enrichments · q &lt; 0.05</strong>
+      <Button disabled={!output.length} onClick={() => downloadData(term.id.replace(':','-')+'-positive.csv',
+        toCsv(output,Object.keys(output[0])), 'text/csv')}>Export all atlases ({output.length}) ↓</Button>
     </div>
-    <p>Ranked within each atlas by q &lt; 0.05. Bars show |β| on a 0–1 scale. Tissue labels and study designs differ across atlases. Associations alone cannot establish causality.</p>
-    {test && sign === 1 && test.positive_populations > 0 && <Sensitivity test={test} data={data}/>}
-    <section className="ac-grid">{sources.map(atlas => <Populations key={atlas+sign} {...{atlas, term, rows, sign}}/>)}</section>
+    <div className="ac-grid" aria-label="Select an atlas to see its enriched cells">
+      {sources.map((source, i) => {
+        const count = term.positive[i];
+        const peak = output.find(row => row.atlas === source);
+        return <button key={source} type="button" aria-pressed={atlas === source}
+          onClick={() => select(source)}>
+          <span>{name(source)}</span>
+          <b>{count === null ? 'Coverage unavailable' : count + (count === 1 ? ' cell type' : ' cell types')}</b>
+          {peak && <><span>{peak.cell.replaceAll('_',' ')}</span><small>β {peak.estimate.toPrecision(3)} · q {qLabel(peak.q)}</small></>}
+        </button>;
+      })}
+    </div>
+    {test?.positive_populations > 0 && <details className="ac-check">
+      <summary>CellWeaver sensitivity · adjusted p {test.term_BH.toPrecision(3)}</summary>
+      <Sensitivity test={test} data={data}/>
+    </details>}
+
   </>;
 }
 
@@ -97,8 +84,9 @@ function Gains({data, check}) {
     .map(t => ({hpo:t.id, phenotype:t.label, gain:t.gain, top_by_q:t.peak, ...check?.[t.id]}))
     .sort((a,b) => (a.term_BH - b.term_BH) || a.phenotype.localeCompare(b.phenotype));
   return <>
+    <h2 className="text-lg font-semibold">What does scBaseCount add?</h2>
     <p>These phenotypes have a positive CellWeaver association at q &lt; 0.05. Neither older atlas reported a positive hit. New coverage means neither reported a test. Multiple tissues can share a cell label.</p>
-    {check && <p className="ac-note"><b>{all.filter(t => check[t.id]?.term_BH < .05).length} of {all.length}</b> pass a second, exploratory screen comparing the strongest population to {data.draws.toLocaleString()} random gene sets of equal size, adjusted across {data.tests.toLocaleString()} terms. Compare <Link to="/compare?hpo=HP:0030488">a stable retinal signal</Link> with <Link to="/compare?hpo=HP:0000113">an IFNG-sensitive signal</Link>.</p>}
+    {check && <p className="ac-note"><b>{all.filter(t => check[t.id]?.term_BH < .05).length} of {all.length}</b> pass a second, exploratory screen comparing the strongest population to {data.draws.toLocaleString()} random gene sets of equal size, adjusted across {data.tests.toLocaleString()} terms. Compare <Link to={phenotypeHref('HP:0030488')}>a stable retinal signal</Link> with <Link to={phenotypeHref('HP:0000113')}>an IFNG-sensitive signal</Link>.</p>}
     <div className="ac-tools">
       <input type="search" aria-label="Filter gains" placeholder="Phenotype, tissue, cell or ID" value={filter} onChange={e=>setFilter(e.target.value)}/>
       <select aria-label="Prior coverage" value={scope} onChange={e=>setScope(e.target.value)}>
@@ -109,7 +97,7 @@ function Gains({data, check}) {
       <button disabled={!shown.length} onClick={() => downloadData('atlas-gains.csv',toCsv(shown,Object.keys(shown[0])), 'text/csv')}>Export {shown.length} gains ↓</button>
     </div>
     {!shown.length && <p role="status">No gains match these filters.</p>}
-    {shown.slice(0,limit).map(t => <Link key={t.hpo} className="ac-gain" to={'/compare?hpo='+t.hpo}>
+    {shown.slice(0,limit).map(t => <Link key={t.hpo} className="ac-gain" to={phenotypeHref(t.hpo)}>
       <div><b>{t.phenotype}</b><p>{t.hpo} · {status[t.gain]}</p></div>
       <span>{t.top_by_q}</span>
       <span>{check && 'Adjusted p '+t.term_BH.toPrecision(3)} →</span>
@@ -118,33 +106,32 @@ function Gains({data, check}) {
   </>;
 }
 
-export default function ComparePage() {
+export default function AtlasSummary({id, atlas, select, children}) {
   const data = useCatalogue();
-  const [params] = useSearchParams();
-  const id = params.get('hpo')?.toUpperCase();
   const term = data.items?.find(t => t.id === id);
   const [check,setCheck] = useState(null);
-  useEffect(() => {
-    document.title = (term?.label || 'Atlas gains') + ' · Rare Disease Celltyping Portal';
-    window.scrollTo(0,0);
-  },[term]);
   useEffect(() => {
     if (data.draws) requestJson('/data/evidence/atlasCheck.json').then(rows => {
       if (Object.keys(rows).length !== data.tests || data.items.some(t => t.gain && !rows[t.id])) throw Error();
       setCheck(rows);
     }).catch(()=>setCheck(false));
   }, [data]);
-  return <div className="ac-page">
-    <Header/>
-    <main>
-      <section className="ac-hero">
-        <div><Link to="/compare">Atlas gains</Link> / <Link to="/benchmark?tab=scbasecount">Methods &amp; coverage</Link></div>
-        <h1>{id ? term?.label || 'Compare atlases' : 'What does scBaseCount add?'}</h1>
-        {term && <p>{term.id} {term.gain && ' · CellWeaver gain · '+status[term.gain]}</p>}
-        <AtlasSearch catalogue={data}/>
-      </section>
-      {data.items && <p className="ac-caption">CellWeaver · {data.release} · {check ? term && !check[term.id] ? 'Outside the sensitivity analysis' : 'Sensitivity analysis available' : data.draws && check !== false ? 'Loading sensitivity analysis…' : 'Sensitivity analysis unavailable'}</p>}
-      {data.items && (id ? term ? <Result key={id} {...{term,check,data}}/> : <p role="alert">No active clinical term found for {id}.</p> : <Gains {...{data,check}}/>)}
-    </main>
-  </div>;
+  if (data.error) return <><p role="alert">Atlas summary unavailable. Reload to retry.</p>{children}</>;
+  if (!data.items) return <p role="status">Loading atlas summary…</p>;
+  if (id && !term) return <><p>No atlas summary is available for {id}.</p>{children}</>;
+  // A reconstructed zero can have no per-term file. Never call a missing
+  // file a zero or override an independent live source with a snapshot.
+  const count = term?.positive[sources.indexOf(atlas)];
+  const snapshot = USE_PORTAL_SNAPSHOTS || atlas === CW;
+  return <section className="ac-summary">
+    {id ? <Result key={id} {...{term,check,data,atlas,select}}/> : <Gains {...{data,check}}/>}
+    <details className="ac-check"><summary>Sources and coverage</summary>
+      <p className="ac-caption">Leading cell by q in each published atlas. Labels and study designs differ. Enrichment alone does not establish causality. <Link to="/benchmark?tab=scbasecount">Methods and coverage</Link></p>
+      <p className="ac-caption">CellWeaver · {data.release}
+      {check === false || !data.draws ? ' · Sensitivity analysis unavailable' :
+        check && id && !check[id] ? ' · Outside the sensitivity analysis' : ''}</p>
+    </details>
+    {id && (snapshot && count === null ? <p>Coverage unavailable in this atlas.</p> :
+      snapshot && count === 0 ? <p>No positive enrichments at q &lt; 0.05 in this atlas.</p> : children)}
+  </section>;
 }

@@ -7,10 +7,19 @@ export function coverage(entry) {
   return prior.some(row => row?.testedRows > 0) ? 'previously_tested' : 'new_coverage';
 }
 
-export function rankedRows(rows, atlas, sign = 1) {
-  return rows.filter(row => row.atlas === atlas && Number.isFinite(row.estimate)
-    && sign * row.estimate > 0 && Number.isFinite(row.q) && row.q >= 0 && row.q < .05)
-    .sort((a, b) => a.q - b.q || sign * (b.estimate - a.estimate) || a.cell.localeCompare(b.cell));
+export function phenotypeHref(id, atlas = CW) {
+  if (!id) return '/phenotype';
+  return '/phenotype?' + new URLSearchParams({jump: id.toUpperCase(), db_type: atlas});
+}
+
+export function positiveEnrichment(row, threshold = .05) {
+  return Number.isFinite(row.estimate) && row.estimate > 0 &&
+    Number.isFinite(row.q) && row.q >= 0 && row.q < threshold;
+}
+
+export function rankedRows(rows, atlas) {
+  return rows.filter(row => row.atlas === atlas && positiveEnrichment(row))
+    .sort((a, b) => a.q - b.q || b.estimate - a.estimate || a.cell.localeCompare(b.cell));
 }
 
 export function matches(items, input) {

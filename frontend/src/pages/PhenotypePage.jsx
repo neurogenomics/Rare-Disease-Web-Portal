@@ -1,16 +1,16 @@
+import { Link } from "react-router-dom";
+import AtlasSummary from "../components/AtlasSummary";
 import { portalFetch, USE_PORTAL_SNAPSHOTS } from "../lib/portalAPI.js";
+import ExplorerSidebar from "../components/ExplorerSidebar";
+import { CW, phenotypeHref } from "../lib/atlasComparison";
 import SnapshotScopeNotice from "../components/SnapshotScopeNotice.jsx";
 import EvidenceEntry from "../components/EvidenceEntry.jsx";
 import { useEffect, useRef, useState } from "react";
 import {
-    Breadcrumb,
     Layout,
     Tabs,
     theme,
-    ConfigProvider,
     Descriptions,
-    Radio,
-    Card,
     Collapse,
     InputNumber,
     Alert,
@@ -29,25 +29,12 @@ import SeverityTierInfo from "../components/info/SeverityTierInfo.jsx";
 import SeverityScoreInfo from "../components/info/SeverityScoreInfo.jsx";
 import SeverityScoreHover from "../components/info/SeverityScoreHover.jsx";
 import LinkHPOID from "../components/link/LinkHPOID.jsx";
-import CellAtlasInfo from "../components/info/CellAtlasInfo.jsx";
-import CellAtlasSelectionInfo from "../components/info/CellAtlasSelectionInfo.jsx";
 import PageIntro from "../components/PageIntro.jsx";
-import { HPOTextTooltip } from "../components/info/TextTooltips.jsx";
 import { urlParser, urlSetter } from "../scripts/urlHandlers.js";
 import ShareButton from "../components/utilities/ShareButton.jsx";
 
 const { Content } = Layout;
 
-const items = [
-    {
-        key: "10",
-        label: "Comment",
-        children: "Root of all terms in the Human Phenotype Ontology.",
-    },
-];
-const onChange = (key) => {
-    console.log(key);
-};
 export default function PhenotypePage() {
     // URL Parsing
     const { jump, url_db_type } = urlParser("phenotype");
@@ -56,12 +43,12 @@ export default function PhenotypePage() {
         token: { colorBgContainer, borderRadiusLG },
     } = theme.useToken();
 
-    const [data, setData] = useState(null);
+    const data = jump;
     const [dataRef, setDataRef] = useState(null);
     const [sourceError, setSourceError] = useState(null);
-    const [size, setSize] = useState(url_db_type || "DescartesHuman");
+    const size = url_db_type || CW;
 
-    const [desItem, setDesItem] = useState(items);
+    const [desItem, setDesItem] = useState([]);
     const [decimalPoints, setDecimalPoints] = useState(3);
 
     useEffect(() => {
@@ -88,15 +75,11 @@ export default function PhenotypePage() {
         },
     ];
 
-    const handleSizeChange = async (e) => {
-        const newSize = e.target.value;
-        setSize(newSize);
-        if (data) {
-            urlSetter({ jump: data, db_type: newSize });
-            await onload(data);
-        }
+    const selectAtlas = (atlas) => {
+        if (atlas !== size) urlSetter({ jump: data, db_type: atlas });
     };
-    
+    const handleSizeChange = e => selectAtlas(e.target.value);
+
     const handleDecimalChange = (decimalPoints) => {
         setDecimalPoints(decimalPoints);
     };
@@ -178,28 +161,14 @@ export default function PhenotypePage() {
         return { itemsTemp, result };
     };
 
-    const getData = async (data, info) => {
-        setDataRef(info.node.dataRef.title);
-        setData(info.node.dataRef.key);
-        urlSetter({ jump: data, db_type: size });
-
-        setSourceError(null);
-        try {
-            const { itemsTemp } = await fetchData(info.node.dataRef.key);
-            setDesItem(itemsTemp);
-        } catch {
-            setDesItem([]);
-            setSourceError("The phenotype definition source could not be loaded. Follow the evidence snapshots or retry this selection.");
-        }
-        return false;
-    };
+    const getData = id => urlSetter({ jump: id, db_type: size });
 
     const onload = async (data) => {
-        setData(data);
         setSourceError(null);
         try {
             const { itemsTemp, result } = await fetchData(data);
             setDataRef(result.name);
+            document.title = result.name + " · Rare Disease Celltyping Portal";
             setDesItem(itemsTemp);
         } catch {
             setDataRef(data);
@@ -249,56 +218,7 @@ export default function PhenotypePage() {
         <>
             <CustomHeader activePageKey="phenotype" />
             <Layout className="portal-page portal-explorer">
-                <aside className="portal-sidebar" aria-label="Search and filters">
-                    <div ref={tourRefAtlas} className="mb-4">
-                        <h2
-                            style={{
-                                fontSize: "1.1em",
-                                fontWeight: "bold",
-                                color: "#262626",
-                            }}
-                        >
-                            Cell Atlases <CellAtlasInfo />
-                        </h2>
-                        <hr style={{ marginBottom: 7, border: "none" }} />
-                        <ConfigProvider
-                            theme={{
-                                components: {
-                                    Radio: {
-                                        buttonSolidCheckedBg: "#7c3aed",
-                                        buttonSolidCheckedHoverBg: "#8b5cf6",
-                                        buttonSolidCheckedActiveBg: "#6d28d9",
-                                    },
-                                },
-                            }}
-                        >
-                            <Radio.Group
-                                className="portal-atlas-options"
-                                buttonStyle="solid"
-                                value={size}
-                                onChange={handleSizeChange}
-                            >
-                                <Radio.Button
-                                    className="portal-atlas-option"
-                                    value="DescartesHuman"
-                                >
-                                    <CellAtlasSelectionInfo atlasName="DescartesHuman" />
-                                </Radio.Button>
-                                <Radio.Button
-                                    className="portal-atlas-option"
-                                    value="HumanCellLandscape"
-                                >
-                                    <CellAtlasSelectionInfo atlasName="HumanCellLandscape" />
-                                </Radio.Button>
-                                <Radio.Button
-                                    className="portal-atlas-option"
-                                    value="CellWeaver_scBaseCount"
-                                >
-                                    <CellAtlasSelectionInfo atlasName="CellWeaver_scBaseCount" />
-                                </Radio.Button>
-                            </Radio.Group>
-                        </ConfigProvider>
-                    </div>
+                <ExplorerSidebar atlas={size} atlasRef={tourRefAtlas} onChange={handleSizeChange}>
                     <PhenotypeTree
                         onGetData={getData}
                         dbType={size}
@@ -309,39 +229,9 @@ export default function PhenotypePage() {
                         size="small"
                         style={{ background: colorBgContainer }}
                     />
-                </aside>
+                </ExplorerSidebar>
                 <Layout className="portal-content-layout">
                     <Content className="portal-content">
-                        <Breadcrumb
-                            style={{
-                                margin: "16px 0",
-                            }}
-                        >
-                            <Breadcrumb.Item href={"/"}>Home</Breadcrumb.Item>
-                            <Breadcrumb.Item>
-                                Search by Phenotype
-                            </Breadcrumb.Item>
-                        </Breadcrumb>
-                        <EvidenceEntry />
-                        <SnapshotScopeNotice />
-                        {sourceError && <Alert className="mb-4" type="warning" showIcon message="Source evidence unavailable" description={sourceError} />}
-                        <Card
-                            style={{
-                                width: "100%",
-                            }}
-                        >
-                            <h1>Phenotypes</h1>
-                            <p>
-                                Select a term in the <HPOTextTooltip type="full" /> to explore
-                                source-associated genes and diseases, and signed statistical
-                                associations with cells in the selected atlas. These relationships
-                                nominate research contexts; they do not establish phenotype causality
-                                or treatment response. Continue to the evidence layers to inspect
-                                variants, endpoint mappings and therapeutic requirements.
-                            </p>
-                        </Card>
-                        <br />
-
                         {data ? (
                             <div
                                 className="portal-results"
@@ -353,18 +243,15 @@ export default function PhenotypePage() {
                                 }}
                             >
                                 <div className="portal-panel-heading">
-                                    <h2
-                                        style={{
-                                            fontSize: 22,
-                                            fontWeight: "bold",
-                                            color: "#262626",
-                                        }}
-                                    >
-                                        {dataRef != null ? dataRef : "All"}
-                                    </h2>
+                                    <div><Link to="/phenotype">Phenotypes</Link> · {data}
+                                        <h1>{dataRef || data}</h1>
+                                    </div>
                                     <ShareButton />
                                 </div>
-                                <Descriptions
+                                <details className="ac-check">
+                                  <summary>Definition, synonyms and severity</summary>
+                                  {sourceError && <Alert type="warning" showIcon message={sourceError} />}
+                                  <Descriptions
                                     column={1}
                                     size={"small"}
                                     labelStyle={{
@@ -376,65 +263,36 @@ export default function PhenotypePage() {
                                     }}
                                     bordered
                                     items={desItem}
-                                />
+                                  />
+                                </details>
 
-                                <Tabs
-                                    onChange={onChange}
-                                    type="card"
-                                    items={new Array(3)
-                                        .fill(null)
-                                        .map((_, i) => {
-                                            let id = String(i + 1);
-                                            if (i === 0) {
-                                                id = "Cell Associations";
-                                                return {
-                                                    label: `${id}`,
-                                                    key: id,
-                                                    children: (
-                                                        <PhenotypeTableDisease2
-                                                            hpid={data}
-                                                            hpname={dataRef}
-                                                            dbType={size}
-                                                            decimalPoints={
-                                                                decimalPoints
-                                                            }
-                                                        />
-                                                    ),
-                                                };
-                                            }
-                                            if (i === 1) {
-                                                id = "Disease Associations";
-                                                return {
-                                                    label: `${id}`,
-                                                    key: id,
-                                                    children: (
-                                                        <PhenotypeTableDisease
-                                                            hpid={data}
-                                                        />
-                                                    ),
-                                                };
-                                            }
-                                            if (i === 2) {
-                                                id = "Gene Associations";
-                                                return {
-                                                    label: `${id}`,
-                                                    key: id,
-                                                    children: (
-                                                        <PhenotypeTableDisease1
-                                                            hpid={data}
-                                                        />
-                                                    ),
-                                                };
-                                            }
-                                        })}
-                                />
+                                <Tabs type="card" items={[
+                                    { key: "cells", label: "Cell Associations", children: (
+                                        <AtlasSummary id={data} atlas={size} select={selectAtlas}>
+                                            <PhenotypeTableDisease2 hpid={data} hpname={dataRef} dbType={size} decimalPoints={decimalPoints} />
+                                        </AtlasSummary>
+                                    ) },
+                                    { key: "diseases", label: "Disease Associations", children: <PhenotypeTableDisease hpid={data} /> },
+                                    { key: "genes", label: "Gene Associations", children: <PhenotypeTableDisease1 hpid={data} /> },
+                                ]} />
                             </div>
                         ) : (
-                            <PageIntro
-                                description="Explore and select a phenotype from the tree on the left to explore its relationships with different cell types, diseases, and genes."
-                                tourSteps={tourSteps}
-                            />
+                            <div className="portal-results bg-white p-6 rounded-lg">
+                                <h1>Phenotypes</h1>
+                                <p>Select a phenotype to explore enriched cells, diseases and genes.</p>
+                                <div className="explorer-examples">
+                                    <Link to={phenotypeHref('HP:0001638', size)}>Cardiomyopathy</Link>
+                                    <Link to={phenotypeHref('HP:0000556', size)}>Retinal dystrophy</Link>
+                                    <Link to={phenotypeHref('HP:0005110', size)}>Atrial fibrillation</Link>
+                                </div>
+                                <details className="ac-check"><summary>How to explore phenotypes</summary>
+                                <PageIntro description="Select a phenotype to see enriched cells, associated diseases and genes." tourSteps={tourSteps} />
+                                </details>
+                                <AtlasSummary />
+                            </div>
                         )}
+                        {data && <EvidenceEntry />}
+                        <SnapshotScopeNotice />
                     </Content>
                     <CustomFooter />
                 </Layout>

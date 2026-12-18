@@ -18,6 +18,17 @@ export function normalizeAtlas(value) {
   })[value] || value || 'DescartesHuman';
 }
 
+// The legacy two-atlas API cannot serve CellWeaver. Its atlas-specific
+// requests must use the published snapshots even in an API-backed build.
+export function usesCellWeaverSnapshot(input) {
+  const url = new URL(input, 'https://portal.invalid');
+  const path = url.pathname;
+  const source = path.match(/^\/gene1?\/.+\/([^/]+)$/)?.[1];
+  if (source) return normalizeAtlas(source) === 'CellWeaver_scBaseCount';
+  return ['/api/cell', '/api/cell/type', '/api/cellByHpoid1', '/api/hpjFiltered'].includes(path) &&
+    normalizeAtlas(url.searchParams.get('db_type')) === 'CellWeaver_scBaseCount';
+}
+
 export class SnapshotUnavailable extends Error {
   constructor(message) { super(message); this.name = 'SnapshotUnavailable'; this.evidence_status = 'source_unavailable'; }
 }
@@ -38,7 +49,8 @@ export function atlasTermAvailability(entry, atlas) {
   const normalized = normalizeAtlas(atlas);
   const source = entry?.atlases?.[normalized];
   if (!source) return null;
-  if ((source.positiveSignificant || 0) + (source.negativeSignificant || 0) + (source.zeroDirectionSignificant || 0) + (source.unknownDirectionSignificant || 0) > 0) return true;
+  if (source.positiveSignificant > 0) return true;
+  if (source.positiveSignificant === 0 && source.testedRows > 0) return false;
   const coverage = normalized === 'CellWeaver_scBaseCount' ? entry.scbasecountCoverage : entry.coverage;
   return coverage === 'all_tested_rows' && source.testedRows > 0 ? false : null;
 }
