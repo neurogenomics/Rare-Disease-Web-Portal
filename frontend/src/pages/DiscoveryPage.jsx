@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Breadcrumb, ConfigProvider, Drawer, Layout } from 'antd';
+import { buildExplorerHref } from '../lib/evidenceNavigation';
 import CustomHeader from '../components/utilities/Header';
 import CustomFooter from '../components/utilities/Footer';
 import { downloadData, formatQ } from '../lib/evidenceModel';
@@ -694,7 +695,7 @@ export default function DiscoveryPage() {
                 <span>
                   Top positively associated <strong>{query.atlas}</strong> cells (<em>q</em> &lt; 0.05) for <strong>{query.hpo} · {hpoLabel}</strong>:
                 </span>
-                <Link to={'/compare?hpo='+query.hpo}>Compare all atlases →</Link>
+                <Link to={buildExplorerHref('phenotype', query.hpo, {atlas:query.atlas, cell:query.cell || ''})}>View in phenotype explorer →</Link>
                 {query.hpo === 'HP:0001638' && (
                   <button type="button" className="disc-small-btn" onClick={() => updateQuery({ hpo: 'HP:0005110' })}>
                     Switch to Atrial fibrillation (HP:0005110)
