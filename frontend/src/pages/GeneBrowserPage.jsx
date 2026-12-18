@@ -627,7 +627,8 @@ export default function GeneBrowserPage() {
                                         style={{ width: "100%" }}
                                         options={[
                                             { value: "DescartesHuman", label: "Descartes Human (Fetal)" },
-                                            { value: "HumanCellLandscape", label: "Human Cell Landscape (Adult)" },
+                                            { value: "HumanCellLandscape", label: "Human Cell Landscape (Adult/Fetal)" },
+                                            { value: "CellWeaver_scBaseCount", label: "CellWeaver scBaseCount (1,226 populations · 26.1M cells)" },
                                         ]}
                                     />
                                 </div>

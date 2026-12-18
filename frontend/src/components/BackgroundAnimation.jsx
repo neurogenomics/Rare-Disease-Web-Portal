@@ -1,8 +1,9 @@
-import React, { useRef } from "react";
+/* eslint-disable react/no-unknown-property, react/prop-types */
+import { useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { OrbitControls, Sphere } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
+import { Color } from "three";
 import { DnaModel } from "./DnaModel";
-// import { DnaModel2 } from "./DnaModel2";
 import { useSpring, animated } from "@react-spring/three";
 
 const MIN_RADIUS = 7.5;
@@ -91,7 +92,7 @@ const pointsOuter = Array.from({ length: NUM_POINTS / 4 }, (v, k) => k + 1).map(
 function BackgroundAnimation({ homePage = false}) {
     const positions = {
         camera: homePage ? [-4, -4, 30] : [-6, -6, 20],
-        mesh: homePage ? [12, 1, 0] : [0, 0, 0],
+        mesh: homePage ? [8, 1, 0] : [0, 0, 0],
         light: homePage ? [-30, 20, 0] : [-30, 0, -30],
     };
 
@@ -101,6 +102,7 @@ function BackgroundAnimation({ homePage = false}) {
                 camera={{
                     position: positions.camera,
                 }}
+                dpr={[1, 1.5]}
                 className="bg-slate-900"
             >
                 <mesh position={positions.mesh}>
@@ -109,92 +111,52 @@ function BackgroundAnimation({ homePage = false}) {
                     minDistance={10}
                     enableZoom={false}
                 />
-                <directionalLight position={positions.light}/>
+                <ambientLight intensity={1.1}/>
+                <directionalLight position={[10, 12, 20]} intensity={3} color="#e9daff"/>
+                <directionalLight position={positions.light} intensity={2.2} color="#7bdcff"/>
                 <pointLight position={positions.light} power={10.0} />
                 <PointCircle />
-                <AnimatedDnaModel scale={0.65} />
+                <AnimatedDnaModel scale={homePage ? 0.435 : 0.4225} />
                 </mesh>
             </Canvas>
         </>
     );
 }
 
-function AnimatedPoint({ position, color }) {
-    // Changed function name from Point to AnimatedPoint
+function AnimatedDnaModel({ scale: target }) {
+    // Grow the model once, without scaling the child mesh a second time.
     const { scale } = useSpring({
-        from: { scale: 0 },
-        to: { scale: 1 },
-        config: { duration: 1000 },
-    });
-
-    return (
-        <animated.mesh position={position} scale={scale}>
-            <Sphere args={[0.1, 10, 10]}>
-                <meshStandardMaterial
-                    emissive={color}
-                    emissiveIntensity={0.5}
-                    roughness={0.5}
-                    color={color}
-                />
-            </Sphere>
-        </animated.mesh>
-    );
-}
-
-function AnimatedDnaModel(props) {
-    // New function
-    const { scale } = useSpring({
-        from: { scale: props.scale - 0.03 },
-        to: { scale: props.scale },
+        from: { scale: target - 0.03 },
+        to: { scale: target },
+        immediate: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
         config: { duration: 5000 },
     });
 
     return (
         <animated.group scale={scale}>
-            <DnaModel {...props} />
+            <DnaModel />
         </animated.group>
     );
 }
 
+const stars = [...pointsInner, ...pointsOuter];
+const positions = new Float32Array(stars.flatMap(p => p.position));
+const colors = new Float32Array(stars.flatMap(p => new Color(p.color).toArray()));
+
 function PointCircle() {
     const ref = useRef(null);
-
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     useFrame(({ clock }) => {
-        if (ref.current?.rotation) {
-            ref.current.rotation.z = clock.getElapsedTime() * 0.05;
-        }
+        if (!reduced && ref.current) ref.current.rotation.z = clock.getElapsedTime() * 0.022;
     });
-
     return (
-        <group ref={ref}>
-            {pointsInner.map((point) => (
-                <AnimatedPoint
-                    key={point.idx}
-                    position={point.position}
-                    color={point.color}
-                />
-            ))}
-            {pointsOuter.map((point) => (
-                <AnimatedPoint
-                    key={point.idx}
-                    position={point.position}
-                    color={point.color}
-                />
-            ))}
-        </group>
-    );
-}
-
-function Point({ position, color }) {
-    return (
-        <Sphere position={position} args={[0.1, 10, 10]}>
-            <meshStandardMaterial
-                emissive={color}
-                emissiveIntensity={0.5}
-                roughness={0.5}
-                color={color}
-            />
-        </Sphere>
+        <points ref={ref}>
+            <bufferGeometry>
+                <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+                <bufferAttribute attach="attributes-color" args={[colors, 3]} />
+            </bufferGeometry>
+            <pointsMaterial vertexColors size={0.095} transparent opacity={0.78} depthWrite={false} />
+        </points>
     );
 }
 

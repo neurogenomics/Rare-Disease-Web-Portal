@@ -24,6 +24,17 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "frontend/src/data/evidence"
 PUBLIC = ROOT / "frontend/public/data/evidence"
 ATLASES = ("DescartesHuman", "HumanCellLandscape")
+SCBASECOUNT_ATLAS = "CellWeaver_scBaseCount"
+
+
+def compact_float(value, digits=6, sigfigs=False):
+    if value is None:
+        return None
+    if sigfigs:
+        if value == 0:
+            return 0.0
+        return float(f"{value:.{digits}g}")
+    return round(float(value), digits)
 
 
 def iter_json_array(path, chunk_size=1024 * 1024):
@@ -251,11 +262,265 @@ def import_evidence(source_dir, data_dir=DATA, public_dir=PUBLIC, threshold=0.05
                       "panelExpressionRows": sum(m["retainedRows"] for m in manifests if m["kind"] == "cell_gene_expression_specificity")}))
 
 
+def import_scbasecount_atlas(scbasecount_dir, data_dir=DATA, public_dir=PUBLIC, threshold=0.05):
+    """Merge CellWeaver_scBaseCount parquet outputs into atlasIndex, geneExpression, and public/scbasecount/.
+
+    Existing DescartesHuman and HumanCellLandscape rows and associations/*.json files are preserved untouched.
+    All q < threshold rows (positive, negative, zero, unknown) are retained alongside all tested rows for
+    curated/legacy HPOs so the published scbasecount.ndjson.gz archive stays compact.
+    """
+    import pyarrow.parquet as pq
+
+    scbasecount_dir = Path(scbasecount_dir)
+    assoc_path = scbasecount_dir / f"hpo_celltype_{SCBASECOUNT_ATLAS}.parquet"
+    expr_path = scbasecount_dir / f"celltype_gene_{SCBASECOUNT_ATLAS}.parquet"
+    if not assoc_path.exists() or not expr_path.exists():
+        raise FileNotFoundError(f"Missing CellWeaver_scBaseCount parquets in {scbasecount_dir}")
+
+    atlas_index = json.loads((data_dir / "atlasIndex.json").read_text(encoding="utf-8"))
+    gene_expr = json.loads((data_dir / "geneExpression.json").read_text(encoding="utf-8"))
+    panel = json.loads((data_dir / "geneList.json").read_text(encoding="utf-8"))
+    gene_lookup = {gene.upper(): gene for gene in panel}
+
+    curated_hpos = set()
+    for name in ("legacyCatalog.json", "curatedEvidence.json"):
+        path = data_dir / name
+        if path.exists():
+            curated_hpos.update(all_hpo_ids(json.loads(path.read_text(encoding="utf-8"))))
+
+    generated = atlas_index["_metadata"]["generatedAt"]
+    assoc_manifest = source_manifest(assoc_path, "phenotype_cell_associations", SCBASECOUNT_ATLAS)
+    assoc_manifest["sourceGenerationLineage"] = (
+        "CellWeaver_scBaseCount (audited-human-fine-20261029-r6, 1,226 populations across 26.1M cells, "
+        "18,577 keep=1 genes; OLS regression verified against statsmodels within 1e-12)."
+    )
+
+    before = assoc_path.stat()
+    tbl = pq.read_table(
+        assoc_path,
+        columns=["hpo_id", "celltype_name", "estimate", "std_error", "statistic", "p", "q"],
+    )
+    hpo_col = tbl["hpo_id"].to_pylist()
+    cell_col = tbl["celltype_name"].to_pylist()
+    est_col = tbl["estimate"].to_numpy(zero_copy_only=False)
+    se_col = tbl["std_error"].to_numpy(zero_copy_only=False)
+    stat_col = tbl["statistic"].to_numpy(zero_copy_only=False)
+    p_col = tbl["p"].to_numpy(zero_copy_only=False)
+    q_col = tbl["q"].to_numpy(zero_copy_only=False)
+
+    summaries = {}
+    rows_by_hpo = {}
+    count = 0
+    stored = 0
+
+    for hpo_id, cell, est_raw, se_raw, st_raw, p_raw, q_raw in zip(
+        hpo_col, cell_col, est_col, se_col, stat_col, p_col, q_col
+    ):
+        count += 1
+        if not hpo_id or not cell:
+            raise ValueError(f"Missing HPO/cell identifier in {assoc_path} at row {count}")
+        q_val = finite(float(q_raw) if q_raw is not None else None, 0, 1)
+        p_val = finite(float(p_raw) if p_raw is not None else None, 0, 1)
+        est_val = finite(float(est_raw) if est_raw is not None else None)
+        se_val = finite(float(se_raw) if se_raw is not None else None, 0)
+        st_val = finite(float(st_raw) if st_raw is not None else None)
+
+        q_out = compact_float(q_val, 6, sigfigs=True) if q_val is not None else None
+        p_out = compact_float(p_val, 6, sigfigs=True) if p_val is not None else None
+        est_out = compact_float(est_val, 6) if est_val is not None else None
+        se_out = compact_float(se_val, 6) if se_val is not None else None
+        st_out = compact_float(st_val, 4) if st_val is not None else None
+
+        significant = q_out is not None and q_out < threshold
+        direction = (
+            "unknown"
+            if est_out is None
+            else "positive"
+            if est_out > 0
+            else "negative"
+            if est_out < 0
+            else "zero"
+        )
+        stat = summaries.setdefault(hpo_id, empty_stats())
+        stat["testedRows"] += 1
+        stat["missingOrInvalidQ"] += q_out is None
+        stat["reportedZeroQ"] += q_out == 0
+        if significant:
+            key = {
+                "positive": "positiveSignificant",
+                "negative": "negativeSignificant",
+                "zero": "zeroDirectionSignificant",
+                "unknown": "unknownDirectionSignificant",
+            }[direction]
+            stat[key] += 1
+            if direction == "positive":
+                candidate = {
+                    "cell": cell,
+                    "atlas": SCBASECOUNT_ATLAS,
+                    "q": q_out,
+                    "p": p_out,
+                    "estimate": est_out,
+                    "std_error": se_out,
+                }
+                if stat["top"] is None or (q_out, cell) < (stat["top"]["q"], stat["top"]["cell"]):
+                    stat["top"] = candidate
+        if hpo_id not in curated_hpos and not significant:
+            continue
+        row = {
+            "cell": cell,
+            "atlas": SCBASECOUNT_ATLAS,
+            "q": q_out,
+            "p": p_out,
+            "estimate": est_out,
+            "std_error": se_out,
+            "statistic": st_out,
+            "direction": direction,
+            "significance": "significant" if significant else "unknown" if q_out is None else "not_significant",
+            "sourceRecordId": f"cw:{hpo_id}:{cell}",
+        }
+        rows_by_hpo.setdefault(hpo_id, []).append(row)
+        stat["storedRows"] += 1
+        stored += 1
+
+    after = assoc_path.stat()
+    if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
+        raise ValueError(f"Source changed during import: {assoc_path}")
+    assoc_manifest.update({"sourceRows": count, "retainedRows": stored})
+
+    scbc_dir = public_dir / "scbasecount"
+    scbc_dir.mkdir(parents=True, exist_ok=True)
+    for stale in scbc_dir.glob("*.json"):
+        stale.unlink()
+
+    scbc_meta_sources = [{k: assoc_manifest[k] for k in ("atlas", "sourceFile", "sha256")}]
+    phenotypes = atlas_index["phenotypes"]
+    # Remove any prior CellWeaver_scBaseCount entries for idempotency
+    for hpo_id in list(phenotypes.keys()):
+        entry = phenotypes[hpo_id]
+        entry["atlases"].pop(SCBASECOUNT_ATLAS, None)
+        entry.pop("scbasecountFile", None)
+        entry.pop("scbasecountCoverage", None)
+        if not entry["atlases"]:
+            del phenotypes[hpo_id]
+
+    scbc_files_written = 0
+    for hpo_id, stat in sorted(summaries.items()):
+        coverage = "all_tested_rows" if hpo_id in curated_hpos else "all_significant_rows"
+        rows = rows_by_hpo.get(hpo_id, [])
+        rows.sort(key=lambda r: r["cell"])
+        filename = hpo_id.replace(":", "_") + ".json"
+        scbc_file = "/data/evidence/scbasecount/" + filename if rows else None
+        if rows:
+            atomic_json(
+                scbc_dir / filename,
+                {
+                    "_metadata": {
+                        "generatedAt": generated,
+                        "coverage": coverage,
+                        "qThreshold": threshold,
+                        "sources": scbc_meta_sources,
+                        "sourceGenerationLineage": assoc_manifest["sourceGenerationLineage"],
+                        "interpretation": "Enrichment association, not cell-type causality. Negative estimates are retained separately and never counted as positive associations.",
+                    },
+                    "hpo_id": hpo_id,
+                    "rows": rows,
+                },
+            )
+            scbc_files_written += 1
+
+        if hpo_id in phenotypes:
+            entry = phenotypes[hpo_id]
+            entry["atlases"][SCBASECOUNT_ATLAS] = stat
+            entry["scbasecountFile"] = scbc_file
+            entry["scbasecountCoverage"] = coverage
+        else:
+            phenotypes[hpo_id] = {
+                "file": None,
+                "coverage": "all_significant_rows",
+                "storedRows": 0,
+                "scbasecountFile": scbc_file,
+                "scbasecountCoverage": coverage,
+                "atlases": {SCBASECOUNT_ATLAS: stat},
+            }
+
+    # Re-sort phenotype keys deterministically
+    atlas_index["phenotypes"] = dict(sorted(phenotypes.items()))
+
+    # Expression specificity for panel genes from wide parquet
+    expr_manifest = source_manifest(expr_path, "cell_gene_expression_specificity", SCBASECOUNT_ATLAS)
+    expr_manifest["sourceGenerationLineage"] = assoc_manifest["sourceGenerationLineage"]
+    before_e = expr_path.stat()
+    expr_tbl = pq.read_table(expr_path)
+    cell_names = [c for c in expr_tbl.schema.names if c != "gene"]
+    gene_col = expr_tbl["gene"].to_pylist()
+    col_arrays = {c: expr_tbl[c].to_numpy(zero_copy_only=False) for c in cell_names}
+
+    for gene in panel:
+        gene_expr["genes"].setdefault(gene, {})[SCBASECOUNT_ATLAS] = []
+
+    kept_expr = 0
+    for row_i, raw_gene in enumerate(gene_col):
+        panel_gene = gene_lookup.get(str(raw_gene).upper())
+        if not panel_gene:
+            continue
+        entries = []
+        for c in cell_names:
+            val = finite(float(col_arrays[c][row_i]), 0, 1)
+            entries.append({"cell": c, "specificity": compact_float(val, 6) if val is not None else None})
+        entries.sort(key=lambda r: (r["specificity"] is None, -(r["specificity"] or 0), r["cell"]))
+        gene_expr["genes"][panel_gene][SCBASECOUNT_ATLAS] = entries
+        kept_expr += len(entries)
+
+    after_e = expr_path.stat()
+    if before_e.st_size != after_e.st_size or before_e.st_mtime_ns != after_e.st_mtime_ns:
+        raise ValueError(f"Source changed during import: {expr_path}")
+    expr_manifest.update({"sourceRows": len(gene_col) * len(cell_names), "retainedRows": kept_expr})
+
+    # Update manifests cleanly without duplicating prior CellWeaver_scBaseCount entries
+    atlas_sources = [s for s in atlas_index["_metadata"]["sources"] if s.get("atlas") != SCBASECOUNT_ATLAS]
+    atlas_sources.extend([assoc_manifest, expr_manifest])
+    atlas_index["_metadata"]["sources"] = atlas_sources
+    atlas_index["_metadata"]["phenotypeCount"] = len(atlas_index["phenotypes"])
+    atlas_index["_metadata"]["phenotypesWithFiles"] = sum(
+        bool(item.get("file") or item.get("scbasecountFile")) for item in atlas_index["phenotypes"].values()
+    )
+    atlas_index["_metadata"]["scbasecountPhenotypesWithFiles"] = scbc_files_written
+    atlas_index["_metadata"]["scope"] = (
+        "All significant signed association rows for DescartesHuman, HumanCellLandscape, and CellWeaver_scBaseCount; "
+        "all tested rows for panel/curated/legacy HPOs (DescartesHuman & HCL) and curated/legacy HPOs (CellWeaver_scBaseCount). "
+        "Gene expression covers the explicit gene panel across all three atlases."
+    )
+
+    expr_sources = [s for s in gene_expr["_metadata"]["sources"] if s.get("atlas") != SCBASECOUNT_ATLAS]
+    expr_sources.append(expr_manifest)
+    gene_expr["_metadata"]["sources"] = expr_sources
+
+    atomic_json(data_dir / "atlasIndex.json", atlas_index)
+    atomic_json(data_dir / "geneExpression.json", gene_expr)
+
+    summary = {
+        "atlas": SCBASECOUNT_ATLAS,
+        "sourceRows": count,
+        "retainedRows": stored,
+        "scbasecountFiles": scbc_files_written,
+        "totalPhenotypes": len(atlas_index["phenotypes"]),
+        "panelExpressionRows": kept_expr,
+    }
+    print(json.dumps(summary))
+    return summary
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-dir", type=Path, required=True)
+    parser.add_argument("--source-dir", type=Path, default=None)
+    parser.add_argument("--scbasecount-dir", type=Path, default=None)
     parser.add_argument("--q-threshold", type=float, default=0.05)
     arguments = parser.parse_args()
     if not 0 < arguments.q_threshold <= 1:
         parser.error("q-threshold must be in (0,1]")
-    import_evidence(arguments.source_dir, threshold=arguments.q_threshold)
+    if arguments.source_dir is None and arguments.scbasecount_dir is None:
+        parser.error("Provide --source-dir and/or --scbasecount-dir")
+    if arguments.source_dir is not None:
+        import_evidence(arguments.source_dir, threshold=arguments.q_threshold)
+    if arguments.scbasecount_dir is not None:
+        import_scbasecount_atlas(arguments.scbasecount_dir, threshold=arguments.q_threshold)

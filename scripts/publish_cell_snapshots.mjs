@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { cellSnapshotFilename } from '../frontend/src/lib/snapshotPortal.js';
 
 /** Preserve exact source values and both estimate signs; only q bounds scope. */
@@ -16,9 +16,12 @@ export function publishCellSnapshots(destination) {
   const atlasIndex = JSON.parse(readFileSync(new URL('atlasIndex.json', destination), 'utf8'));
   const cellIndex = JSON.parse(readFileSync(new URL('cellIndex.json', destination), 'utf8'));
   const groups = new Map();
-  const associationDir = new URL('associations/', destination);
-  for (const name of readdirSync(associationDir).filter(name => name.endsWith('.json')).sort()) {
-    appendSignificantCellRows(groups, JSON.parse(readFileSync(new URL(name, associationDir), 'utf8')));
+  for (const subdir of ['associations/', 'scbasecount/']) {
+    const dir = new URL(subdir, destination);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir).filter(name => name.endsWith('.json')).sort()) {
+      appendSignificantCellRows(groups, JSON.parse(readFileSync(new URL(name, dir), 'utf8')));
+    }
   }
   // This directory contains derived, ignored outputs only. Replace it so old
   // filename schemes or former source cell labels cannot survive publication.

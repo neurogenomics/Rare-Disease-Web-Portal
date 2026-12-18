@@ -1,9 +1,15 @@
-import { BrowserRouter, Routes, Route, Link, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Link, Navigate, useLocation } from "react-router-dom";
 import { lazy, Suspense } from "react";
-import PortalHome from "./pages/PortalHome";
-import { Button, Layout, Result } from 'antd';
+import HomePage from "./pages/HomePage";
+import { Button, ConfigProvider, Layout, Result } from 'antd';
 import CustomHeader from './components/utilities/Header';
 import CustomFooter from './components/utilities/Footer';
+import { phenotypeHref } from './lib/atlasComparison';
+
+function SavedComparison() {
+    const params = new URLSearchParams(useLocation().search);
+    return <Navigate replace to={phenotypeHref(params.get('hpo'))} />;
+}
 const PhenotypePage = lazy(() => import('./pages/PhenotypePage'));
 const CelltypePage = lazy(() => import('./pages/CelltypePage'));
 const GenePage = lazy(() => import('./pages/GenePage'));
@@ -12,6 +18,8 @@ const PublicationsPage = lazy(() => import('./pages/PublicationsPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 const GeneBrowserPage = lazy(() => import('./pages/GeneBrowserPage'));
 const EvidenceWorkbench = lazy(() => import('./pages/EvidenceWorkbench'));
+const DiscoveryPage = lazy(() => import('./pages/DiscoveryPage'));
+const BenchmarkPage = lazy(() => import('./pages/BenchmarkPage'));
 
 /* eslint-disable react/prop-types */
 function ExplorerRoute({ Page }) {
@@ -23,10 +31,21 @@ function ExplorerRoute({ Page }) {
 
 function App() {
     return (
+        <ConfigProvider
+            theme={{
+                token: {
+                    colorPrimary: '#7c3aed',
+                    colorLink: '#6d28d9',
+                    colorLinkHover: '#7c3aed',
+                    borderRadius: 10,
+                },
+            }}
+        >
         <BrowserRouter>
             <Suspense fallback={<Layout style={{minHeight:'100vh'}}><CustomHeader /><Layout.Content style={{padding:24}}><p role="status">Loading portal page…</p></Layout.Content><CustomFooter /></Layout>}>
             <Routes>
-                <Route path="/" element={<PortalHome />} />
+                <Route path="/" element={<HomePage />} />
+                <Route path="/compare" element={<SavedComparison />} />
                 <Route path="/phenotype" element={<ExplorerRoute Page={PhenotypePage} />} />
                 <Route path="/celltype" element={<ExplorerRoute Page={CelltypePage} />} />
                 <Route path="/gene" element={<ExplorerRoute Page={GenePage} />} />
@@ -37,9 +56,11 @@ function App() {
                 />
                 <Route path="/severity" element={<ExplorerRoute Page={SeverityPage} />} />
                 <Route path="/evidence" element={<EvidenceWorkbench />} />
+                <Route path="/discover" element={<DiscoveryPage />} />
                 <Route path="/gene-therapy" element={<EvidenceWorkbench initialTab="modalities" />} />
                 <Route path="/approved-therapies" element={<EvidenceWorkbench initialTab="therapies" />} />
                 <Route path="/variants" element={<EvidenceWorkbench initialTab="variants" />} />
+                <Route path="/benchmark" element={<BenchmarkPage />} />
                 <Route path="/gene-browser" element={<ExplorerRoute Page={GeneBrowserPage} />} />
                 <Route path="/publications" element={<PublicationsPage />} />
                 <Route path="/about" element={<AboutPage />} />
@@ -47,6 +68,7 @@ function App() {
             </Routes>
             </Suspense>
         </BrowserRouter>
+        </ConfigProvider>
     );
 }
 

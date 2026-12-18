@@ -1,7 +1,14 @@
 /** Route context is a navigation aid, never an assertion of a biological link. */
 const biologicalKeys = ['gene', 'hpo', 'disease', 'atlas', 'cell'];
 const viewKeys = ['search', 'therapy', 'result', 'candidate', 'variant', 'caseId', 'scenario', 'evidence', 'vclass', 'consequence', 'location', 'stars', 'readiness', 'mechanism', 'severity'];
-const atlasAliases = { DH: 'DescartesHuman', HCL: 'HumanCellLandscape' };
+const atlasAliases = {
+  DH: 'DescartesHuman',
+  HCL: 'HumanCellLandscape',
+  CW: 'CellWeaver_scBaseCount',
+  SCBC: 'CellWeaver_scBaseCount',
+  CellWeaver: 'CellWeaver_scBaseCount',
+  scBaseCount: 'CellWeaver_scBaseCount',
+};
 const valueOf = value => value == null ? '' : String(value);
 const atlasValue = value => atlasAliases[value] || value || '';
 const setValue = (params, key, value) => value == null || value === '' ? params.delete(key) : params.set(key, value);

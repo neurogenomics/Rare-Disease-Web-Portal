@@ -1,4 +1,6 @@
-import { portalFetch, portalGet } from "../lib/portalAPI.js";
+import { portalFetch, portalGet, USE_PORTAL_SNAPSHOTS } from "../lib/portalAPI.js";
+import ExplorerSidebar from "../components/ExplorerSidebar";
+import { CW, positiveEnrichment } from "../lib/atlasComparison";
 import SnapshotScopeNotice from "../components/SnapshotScopeNotice.jsx";
 import EvidenceEntry from "../components/EvidenceEntry.jsx";
 import { useEffect, useRef, useState } from "react";
@@ -6,18 +8,14 @@ import PhenotypeTree from "../components/CellTree.jsx";
 import CustomHeader from "../components/utilities/Header.jsx";
 import CustomFooter from "../components/utilities/Footer.jsx";
 import {
-    Breadcrumb,
     Layout,
     theme,
     InputNumber,
-    Radio,
     Table,
     Spin,
     Button,
     Tabs,
-    Card,
     Collapse,
-    ConfigProvider,
     Tooltip,
     Alert
 } from "antd";
@@ -25,21 +23,17 @@ import { Column } from "@ant-design/plots";
 import { SearchOutlined } from "@ant-design/icons";
 import { BASE_API_URL } from "../../config.js";
 import { SettingsOutlined } from "@mui/icons-material";
-import NotFound from "../components/utilities/Texts.jsx";
 import SeverityTierHover from "../components/info/SeverityTierHover.jsx";
 import SeverityTierInfo from "../components/info/SeverityTierInfo.jsx";
 import SeverityScoreInfo from "../components/info/SeverityScoreInfo.jsx";
 import SeverityScoreHover from "../components/info/SeverityScoreHover.jsx";
 import formatText from "../scripts/formatText.js";
-import CellAtlasInfo from "../components/info/CellAtlasInfo.jsx";
-import CellAtlasSelectionInfo from "../components/info/CellAtlasSelectionInfo.jsx";
 import QValueInfo from "../components/info/QValueInfo.jsx";
 import ExpressionSpecificityInfo from "../components/info/ExpressionSpecificityInfo.jsx";
 import PageIntro from "../components/PageIntro.jsx";
 import { urlParser, urlSetter } from "../scripts/urlHandlers.js";
 import ShareButton from "../components/utilities/ShareButton.jsx";
 import PhenotypeNetwork from "../components/PhenotypeNetwork.jsx";
-import { createRoot } from "react-dom/client";
 import { Link } from "react-router-dom";
 import { legacyExplorerHref } from "../lib/legacyExplorerLink.js";
 import { formatQ } from "../lib/evidenceModel.js";
@@ -140,12 +134,11 @@ export default function CelltypePage() {
     const [decimalPoints, setDecimalPoints] = useState(3);
 
     const networkDivRef = useRef();
-    const networkRootRef = useRef(null);
+    const [network, setNetwork] = useState(null);
+    const [showNetwork, setShowNetwork] = useState(false);
     const requestRevision = useRef(0);
     useEffect(() => () => {
         ++requestRevision.current;
-        networkRootRef.current?.unmount();
-        networkRootRef.current = null;
     }, []);
 
     // Tour
@@ -181,14 +174,15 @@ export default function CelltypePage() {
     // URL Parsing
     const { jump, db_type, q_value } = urlParser("celltype");
 
+    const initialAtlas = db_type || (jump ? "DescartesHuman" : CW);
     const [sliderValues, setSliderValues] = useState({
-        db_type: db_type || "DescartesHuman",
+        db_type: initialAtlas,
         q: q_value || "0.05",
         fold_change: "1",
         celltype_name: jump || "",
     });
     const [activeCellType, setActiveCellType] = useState("");
-    const [activeAtlas, setActiveAtlas] = useState(db_type || "DescartesHuman");
+    const [activeAtlas, setActiveAtlas] = useState(initialAtlas);
 
     useEffect(() => {
         // Hydration reads the current source selection and never writes history.
@@ -198,7 +192,7 @@ export default function CelltypePage() {
             handleSubmit(null, {
                 ...sliderValues,
                 celltype_name: current.jump,
-                db_type: current.db_type || "DescartesHuman",
+                db_type: initialAtlas,
                 q: current.q_value || "0.05",
             }, false);
         }
@@ -276,7 +270,7 @@ export default function CelltypePage() {
                 return (
                     <Link
                         style={{ textDecoration: "underline" }}
-                        to={legacyExplorerHref("phenotype", text, { atlas: record.celltype_database })}
+                        to={legacyExplorerHref("phenotype", text, { atlas: record.celltype_database || activeAtlas })}
                     >
                         {text}
                     </Link>
@@ -288,18 +282,10 @@ export default function CelltypePage() {
             dataIndex: "hpo_name",
             key: "hpo_name",
             sorter: (a, b) => a.hpo_name.localeCompare(b.hpo_name),
-            render: (text) => {
-                return text || <NotFound />;
-            },
+            render: (text, record) => <Link to={legacyExplorerHref("phenotype", record.hpo_id, { atlas: activeAtlas })}>{text || record.hpo_id}</Link>,
         },
         {
-            title: "Direction",
-            dataIndex: "direction",
-            key: "direction",
-            render: (text) => text || "Not recorded",
-        },
-        {
-            title: "Signed estimate",
+            title: "Estimate (β)",
             dataIndex: "estimate",
             key: "estimate",
             sorter: (a, b) => a.estimate - b.estimate,
@@ -396,14 +382,17 @@ export default function CelltypePage() {
         const revision = ++requestRevision.current;
         const submittedAtlas = submitted.db_type;
         const submittedCell = submitted.celltype_name;
+        if (!submittedCell || submitted.q == null) return;
         setLoading(true);
         setPhenotypeError(false);
         setGeneError(false);
         setNetworkError(false);
+        setNetwork(null);
         setData([]);
         setData1([]);
         setActiveAtlas(submittedAtlas);
         setActiveCellType(submittedCell);
+        if (submittedCell) document.title = formatText(submittedCell) + " · Rare Disease Celltyping Portal";
         if (writeSelection && urlSetter({
             jump: submittedCell,
             db_type: submittedAtlas,
@@ -415,52 +404,21 @@ export default function CelltypePage() {
             const response = await portalGet(url);
             if (revision !== requestRevision.current) return;
 
-            // Fetch definitions for each item
-            const dataWithDefinitions = await Promise.all(
-                response.data.map(async (item) => {
-                    return {
-                        ...item,
-                        key: item.id,
-                    };
-                })
-            );
-            if (revision !== requestRevision.current) return;
+            const dataWithDefinitions = response.data
+                .filter(item => positiveEnrichment(item, Number(submitted.q)))
+                .map(item => ({ ...item, key: item.id }));
             setLoading(false);
             setData(dataWithDefinitions);
-            let node = [];
-            for (let i = 0; i < dataWithDefinitions.length; i++) {
-                node.push({
-                    id: dataWithDefinitions[i].hpo_id,
-                    name: dataWithDefinitions[i].hpo_name,
-                    type: dataWithDefinitions[i].severity_class,
-                });
-            }
-
+            const nodes = dataWithDefinitions.filter(row => row.hpo_name).map(row => ({
+                id: row.hpo_id, name: row.hpo_name, type: row.severity_class,
+            }));
+            const ids = new Set(nodes.map(node => node.id));
             portalFetch(`${BASE_API_URL}/api/hpjFiltered?${queryParams}`)
                 .then((res) => { if (!res.ok) throw new Error('Network source unavailable'); return res.json(); })
                 .then((results) => {
                     if (revision !== requestRevision.current) return;
-                    node = node.filter(function (v) {
-                        return v.name !== undefined;
-                    })
-
-                    results = results.filter(function (v) {
-                        return (
-                            node.some((item2) => item2["id"] === v["source"]) &&
-                            node.some((item2) => item2["id"] === v["target"])
-                        );
-                    });
-
-                    const data = {
-                        "nodes": node,
-                        "links": results
-                    }
-                    if (networkDivRef.current) {
-                        networkRootRef.current ||= createRoot(networkDivRef.current);
-                        networkRootRef.current.render(
-                            <PhenotypeNetwork elementRef={networkDivRef} data={data} height={400} context={{ atlas: submittedAtlas, cell: submittedCell }} />
-                        );
-                    }
+                    const links = results.filter(edge => ids.has(edge.source) && ids.has(edge.target));
+                    setNetwork({nodes, links});
                 }).catch(() => { if (revision === requestRevision.current) setNetworkError(true); });
         } catch (error) {
             if (revision !== requestRevision.current) return;
@@ -470,7 +428,7 @@ export default function CelltypePage() {
         }
 
         portalFetch(
-            `${BASE_API_URL}/gene1/${submittedCell}/${submittedAtlas}`
+            `${BASE_API_URL}/gene1/${encodeURIComponent(submittedCell)}/${submittedAtlas}`
         )
             .then((res) => { if (!res.ok) throw new Error('Gene source unavailable'); return res.json(); })
             .then((results) => {
@@ -486,13 +444,11 @@ export default function CelltypePage() {
     const {
         token: { colorBgContainer, borderRadiusLG },
     } = theme.useToken();
-    const [size, setSize] = useState(db_type || "DescartesHuman");
+    const [size, setSize] = useState(initialAtlas);
     const handleSizeChange = (e) => {
         // Rows belong to the submitted atlas. Changing a pending atlas must
         // not relabel cached rows or allow a late former request to restore them.
         ++requestRevision.current;
-        networkRootRef.current?.unmount();
-        networkRootRef.current = null;
         setData([]);
         setData1([]);
         setActiveCellType("");
@@ -500,6 +456,7 @@ export default function CelltypePage() {
         setPhenotypeError(false);
         setGeneError(false);
         setNetworkError(false);
+        setNetwork(null);
         setSize(e.target.value);
         setSliderValues((prevValues) => ({
             ...prevValues,
@@ -510,11 +467,8 @@ export default function CelltypePage() {
         // the newly selected atlas, without the former atlas's cell identity.
         urlSetter({ db_type: e.target.value, jump: null });
     };
-    const getData = (data, info) => {
-        setSliderValues((prevValues) => ({
-            ...prevValues,
-            celltype_name: info.node.key,
-        }));
+    const getData = (keys, info) => {
+        handleSubmit(null, { ...sliderValues, celltype_name: info.node.key });
     };
     // Advanced Settings
     const genExtra = () => <SettingsOutlined />; // Settings icon
@@ -559,51 +513,8 @@ export default function CelltypePage() {
         <>
             <CustomHeader activePageKey="celltype" />
             <Layout className="portal-page portal-explorer">
-                <aside className="portal-sidebar" aria-label="Search and filters">
+                <ExplorerSidebar atlas={size} atlasRef={tourRefAtlas} onChange={handleSizeChange}>
                     <form onSubmit={handleSubmit}>
-                        <div ref={tourRefAtlas} className="mb-4">
-                            <h2
-                                style={{
-                                    fontSize: "1.1em",
-                                    fontWeight: "bold",
-                                    color: "#262626",
-                                }}
-                            >
-                                Cell Atlases <CellAtlasInfo />
-                            </h2>
-                            <hr style={{ marginBottom: 7, border: "none" }} />
-                            <ConfigProvider
-                                theme={{
-                                    components: {
-                                        Radio: {
-                                            buttonSolidCheckedBg: "#1677ff",
-                                            buttonSolidCheckedHoverBg:
-                                                "#4096ff",
-                                        },
-                                    },
-                                }}
-                            >
-                                <Radio.Group
-                                    className="portal-atlas-options"
-                                    buttonStyle="solid"
-                                    value={size}
-                                    onChange={handleSizeChange}
-                                >
-                                    <Radio.Button
-                                        className="portal-atlas-option"
-                                        value="DescartesHuman"
-                                    >
-                                        <CellAtlasSelectionInfo atlasName="DescartesHuman" />
-                                    </Radio.Button>
-                                    <Radio.Button
-                                        className="portal-atlas-option"
-                                        value="HumanCellLandscape"
-                                    >
-                                        <CellAtlasSelectionInfo atlasName="HumanCellLandscape" />
-                                    </Radio.Button>
-                                </Radio.Group>
-                            </ConfigProvider>
-                        </div>
                         <PhenotypeTree
                             onGetData={getData}
                             db_type={size}
@@ -623,12 +534,12 @@ export default function CelltypePage() {
                                         defaultValue="0.005"
                                         value={sliderValues.q}
                                         step="0.005"
-                                        max="1"
+                                        max={USE_PORTAL_SNAPSHOTS || size === CW ? "0.05" : "1"}
                                         min="0.00001"
                                         onChange={handleSliderChange}
                                         addonBefore={
                                             <>
-                                                <Tooltip title="Only the results with q-value below this threhold will be displayed.">
+                                                <Tooltip title="Only the results with q-value below this threshold will be displayed.">
                                                     Q-Value <QValueInfo />
                                                 </Tooltip>
                                             </>
@@ -645,6 +556,7 @@ export default function CelltypePage() {
                                 />
                                 <Button
                                     name="Search"
+                                    disabled={!sliderValues.celltype_name || sliderValues.q == null}
                                     size="large"
                                     icon={<SearchOutlined />}
                                     style={{
@@ -661,60 +573,26 @@ export default function CelltypePage() {
                             </div>
                         </div>
                     </form>
-                </aside>
+                </ExplorerSidebar>
                 <Layout className="portal-content-layout">
                     <Content className="portal-content">
-                        <Breadcrumb
-                            style={{
-                                margin: "16px 0",
-                            }}
-                        >
-                            <Breadcrumb.Item href={"/"}>Home</Breadcrumb.Item>
-                            <Breadcrumb.Item>
-                                Search by Cell Type
-                            </Breadcrumb.Item>
-                        </Breadcrumb>
-                        <EvidenceEntry />
-                        <SnapshotScopeNotice />
-                        <Card
-                            style={{
-                                width: "100%",
-                            }}
-                        >
-                            <h1>Cell types</h1>
-                            <p>
-                                Select an exact cell label and atlas to inspect signed phenotype
-                                associations and gene expression specificity. Positive and negative
-                                estimates remain separate evidence; neither establishes cellular
-                                causality. Gene expression does not show that a pathogenic variant
-                                acts in that cell or that a treatment reaches or rescues it.
-                            </p>
-                        </Card>
-                        <br />
                         {activeCellType != "" ? (
                             <div
                                 className="portal-results"
                                 style={{
-                                    padding: 22,
+                                    padding: 24,
                                     minHeight: 360,
                                     background: colorBgContainer,
                                     borderRadius: borderRadiusLG,
                                 }}
                             >
                                 <div className="portal-panel-heading">
-                                <h2
-                                    style={{
-                                        fontSize: 22,
-                                        fontWeight: "bold",
-                                        color: "#262626",
-                                    }}
-                                >
-                                    {formatText(activeCellType)}
-                                </h2>
-                                <ShareButton />
+                                    <div><Link to={'/celltype?db_type=' + activeAtlas}>Cell types</Link> · {activeAtlas.replaceAll('_', ' ')}
+                                        <h1>{formatText(activeCellType)}</h1>
+                                    </div>
+                                    <ShareButton />
                                 </div>
-                                <p>Source cell label: <code>{activeCellType}</code> · Atlas: <code>{activeAtlas}</code></p>
-                                <br />
+                                {!phenotypeError && !loading && <p className="ac-caption">{data.length} positive {data.length === 1 ? 'enrichment' : 'enrichments'} · q &lt; {q_value || '0.05'}. Select a phenotype to explore its cells, diseases and genes.</p>}
                                 {(phenotypeError || geneError) && <Alert type="warning" showIcon role="alert" message="Source request failed; association results are unknown." description={`${phenotypeError ? 'Phenotype associations could not be retrieved. ' : ''}${geneError ? 'Gene expression associations could not be retrieved. ' : ''}A failed request does not establish absence of an association. Retry Search or follow the static evidence snapshots.`} />}
                                 {networkError && <Alert type="info" showIcon message="The network source could not be retrieved; the relationship graph is unavailable." />}
                                 <Tabs
@@ -732,10 +610,16 @@ export default function CelltypePage() {
                                                         <Spin
                                                             spinning={loading}
                                                         >
-                                                            <br />
-                                                            <div id="network" ref={networkDivRef} style={{ display: phenotypeError || networkError ? 'none' : undefined }} className="mb-3 -mt-3 border rounded-lg" />
+                                                            {network?.nodes.length > 0 && (
+                                                                <details className="ac-check" onToggle={event => setShowNetwork(event.currentTarget.open)}>
+                                                                    <summary>Phenotype network ({network.nodes.length})</summary>
+                                                                    <div id="network" ref={networkDivRef}>
+                                                                        {showNetwork && <PhenotypeNetwork elementRef={networkDivRef} data={network} height={400} context={{ atlas: activeAtlas, cell: activeCellType }} />}
+                                                                    </div>
+                                                                </details>
+                                                            )}
                                                             <Table
-                                                                locale={{ emptyText: phenotypeError ? 'Source unavailable; phenotype associations remain unknown.' : undefined }}
+                                                                locale={{ emptyText: phenotypeError ? 'Source unavailable; phenotype associations remain unknown.' : 'No positive enrichments at this threshold.' }}
                                                                 columns={
                                                                     columns
                                                                 }
@@ -807,11 +691,20 @@ export default function CelltypePage() {
                                 />
                             </div>
                         ) : (
-                            <PageIntro
-                                tourSteps={tourSteps}
-                                description="Search and select a cell type from the list on the left to explore its relationships with different genes and phenotypes."
-                            />
+                            <div className="portal-results bg-white p-6 rounded-lg">
+                                <h1>Cell types</h1>
+                                <p>Select a cell in the atlas to see enriched phenotypes and gene expression.</p>
+                                {size === CW && <div className="explorer-examples">
+                                    {['Heart: Ventricular cardiomyocyte', 'Eye: Rod cell', 'Urine: Podocyte'].map(cell =>
+                                        <Link key={cell} to={legacyExplorerHref('celltype', cell, {atlas: size})}>{cell}</Link>)}
+                                </div>}
+                                <details className="ac-check"><summary>How to explore cell types</summary>
+                                <PageIntro tourSteps={tourSteps} description="Select a cell type to see enriched phenotypes and gene expression. Use Search to apply a narrower q threshold." />
+                                </details>
+                            </div>
                         )}
+                        {activeCellType && <EvidenceEntry />}
+                        <SnapshotScopeNotice />
                     </Content>
                     <CustomFooter />
                 </Layout>

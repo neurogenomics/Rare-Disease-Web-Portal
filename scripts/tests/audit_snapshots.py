@@ -38,8 +38,9 @@ PROVENANCE = obj(['sourceUrl', 'retrievedAt', 'sha256'], {
     'sourceUrl': STRING, 'retrievedAt': STRING,
     'sha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
 })
+ALL_ATLASES = ['DescartesHuman', 'HumanCellLandscape', 'CellWeaver_scBaseCount']
 ASSOCIATION = obj(['cell', 'atlas', 'q', 'p', 'estimate', 'direction', 'significance', 'sourceRecordId'], {
-    'cell': STRING, 'atlas': {'enum': ['DescartesHuman', 'HumanCellLandscape']},
+    'cell': STRING, 'atlas': {'enum': ALL_ATLASES},
     'q': Q, 'p': Q, 'estimate': NULL_NUMBER,
     'std_error': {'type': ['number', 'null'], 'minimum': 0},
     'direction': {'enum': ['positive', 'negative', 'zero', 'unknown']},
@@ -189,9 +190,56 @@ SCHEMAS = {
             'negativeHpoIds': {'type': 'array', 'uniqueItems': True, 'items': STRING},
         })}}}),
     'legacyCatalog.json': obj(['metadata', 'therapies'], {'therapies': {'type': 'array', 'items': obj(['id', 'legacyId', 'name', 'mappings'])}}),
+    'therapyBenchmark.json': obj([
+        'metadata', 'schemaVersion', 'protocolDoc', 'generatedAt', 'parameters',
+        'cohortAccounting', 'priorAuditDisclosure', 'atlases', 'drilldown', 'provenance', 'vusValidationSlot',
+    ], {
+        'metadata': obj(['contentSha256', 'schemaVersion', 'generatedAt', 'interpretation'], {
+            'contentSha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+            'schemaVersion': {'const': 1},
+            'generatedAt': STRING,
+            'interpretation': STRING,
+        }),
+        'schemaVersion': {'const': 1},
+        'protocolDoc': STRING,
+        'atlases': obj(['DescartesHuman', 'HumanCellLandscape', 'CellWeaver_scBaseCount']),
+        'drilldown': obj(['tier_a_curated', 'tier_b_direct', 'tier_b_direct_total', 'tier_b_direct_truncated']),
+    }),
+    'vusPriorSummary.json': obj([
+        'schemaVersion', 'generatedAt', 'title', 'preregisteredPlan', 'statisticalMethod',
+        'designA_temporalHoldout', 'designB_genccDoseResponse', 'designD_statisticalDiscovery',
+        'limitations', 'sha256',
+    ], {
+        'schemaVersion': STRING,
+        'generatedAt': STRING,
+        'title': STRING,
+        'preregisteredPlan': STRING,
+        'statisticalMethod': obj(['primaryEstimand', 'nulls', 'topDecileModel', 'freezeProvenance']),
+        'designA_temporalHoldout': obj(['DescartesHuman', 'HumanCellLandscape', 'CellWeaver_scBaseCount']),
+        'designB_genccDoseResponse': obj(['exclusionSets', 'atlases'], {
+            'atlases': obj(['DescartesHuman', 'HumanCellLandscape', 'CellWeaver_scBaseCount']),
+        }),
+        'designD_statisticalDiscovery': obj(['strictFrozenGenesExcluded', 'provenance', 'atlases'], {
+            'atlases': obj(['DescartesHuman', 'HumanCellLandscape', 'CellWeaver_scBaseCount']),
+        }),
+        'limitations': {'type': 'array', 'minItems': 1, 'items': STRING},
+        'sha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+    }),
+    'scbasecountComparison.json': obj([
+        'schemaVersion', 'generatedAt', 'atlasIdentity', 'geneMappingAudit',
+        'olsVerification', 'existingAtlases', 'primaryPortalComparison',
+        'matchedFreezeSensitivityComparison',
+    ], {
+        'schemaVersion': STRING,
+        'generatedAt': STRING,
+        'atlasIdentity': obj(['atlasKey', 'releaseName', 'totalCells', 'totalPopulations', 'uniqueTissues', 'uniqueFineCellTypes', 'auditedKeep1Genes']),
+        'primaryPortalComparison': obj(['tested_hpo_terms', 'total_populations', 'positive_sig_pairs', 'negative_sig_pairs', 'union_three_atlases', 'newly_celltyped_hpo_phenotypes', 'tissue_population_summary', 'resolution_gain_examples']),
+        'matchedFreezeSensitivityComparison': obj(['tested_hpo_terms', 'total_populations', 'union_three_atlases']),
+    }),
 }
 PUBLIC_SCHEMAS = {
     'associations': obj(['_metadata', 'hpo_id', 'rows'], {'rows': {'type': 'array', 'items': ASSOCIATION}}),
+    'scbasecount': obj(['_metadata', 'hpo_id', 'rows'], {'rows': {'type': 'array', 'items': ASSOCIATION}}),
     'variants': obj(['metadata', 'reference', 'variants'], {'metadata': VARIANT_METADATA, 'variants': {'type': 'array', 'items': VARIANT}}),
     'trials': TRIAL,
     'cells': obj(['metadata', 'atlas', 'cell', 'rows'], {
@@ -199,8 +247,14 @@ PUBLIC_SCHEMAS = {
             'coverage': {'const': 'all_published_significant_rows'}, 'qThreshold': {'const': 0.05},
             'cellFilenameEncoding': {'const': 'utf8-lowercase-hex'},
         }),
-        'atlas': {'enum': ['DescartesHuman', 'HumanCellLandscape']}, 'cell': STRING,
+        'atlas': {'enum': ALL_ATLASES}, 'cell': STRING,
         'rows': {'type': 'array', 'items': obj(ASSOCIATION['required'] + ['hpo_id'], ASSOCIATION['properties'])},
+    }),
+    'discovery': obj(['metadata'], {
+        'metadata': obj(['schemaVersion', 'kind'], {
+            'schemaVersion': {'const': 1},
+            'kind': {'enum': ['discovery_genes', 'discovery_hpo_genes', 'discovery_expression']},
+        }),
     }),
 }
 
@@ -484,7 +538,7 @@ class Audit:
                    'Atlas all-tested panel metadata does not match current HPO endpoints')
         self.counts['allTestedPanelHpoIds'] = len(full_hpos)
         for identifier in full_hpos:
-            if identifier in atlas['phenotypes']:
+            if identifier in atlas['phenotypes'] and any(a in atlas['phenotypes'][identifier]['atlases'] for a in ('DescartesHuman', 'HumanCellLandscape')):
                 self.check(atlas['phenotypes'][identifier]['coverage'] == 'all_tested_rows',
                            f'{identifier}: current panel endpoint lacks all-tested coverage')
             else:
@@ -507,6 +561,18 @@ class Audit:
         all_public_paths = sorted((PUBLIC / 'data/evidence').rglob('*.json'))
         for path in all_public_paths:
             role = 'cells' if path.parent.parent.name == 'cells' else path.parent.name
+            if role == 'evidence' and path.name in ('atlasSearch.json', 'atlasCheck.json'):
+                snapshot = json.loads(path.read_text())
+                if path.name == 'atlasSearch.json':
+                    actual = {item['id'] for item in snapshot['items']}
+                    expected = {k for k,v in data['hpoTerms.json']['terms'].items()
+                                if v.get('isPhenotypicAbnormality') and not v.get('obsolete')}
+                    self.check(actual == expected, 'Clinical search catalogue differs from ontology')
+                elif snapshot:
+                    self.check(len(snapshot) == data['scbasecountComparison.json']['primaryPortalComparison']['tested_hpo_terms'],
+                               'Incomplete sensitivity check')
+                self.counts['publicMetadataFiles'] += 1
+                continue
             if role == 'evidence' and path.name == 'hpoSeverity.json':
                 value = self.load(path, SEVERITY)
                 self.counts['publicMetadataFiles'] += 1
@@ -527,6 +593,8 @@ class Audit:
             self.counts[role + 'Files'] += 1
             if role == 'associations':
                 self.audit_associations(path, value, atlas)
+            elif role == 'scbasecount':
+                self.audit_scbasecount(path, value, atlas)
             elif role == 'variants':
                 self.audit_variants(path, value, variant_index)
             elif role == 'trials':
@@ -552,9 +620,13 @@ class Audit:
                     self.check(row['atlas'] == key[0] and row['cell'] == key[1], f'{path.name}: mixed cell/atlas context')
                     self.check(isinstance(row['q'], (int, float)) and 0 <= row['q'] < 0.05, f'{path.name}: reverse row outside declared q scope')
                 self.counts['reverseCellRows'] += len(value['rows'])
+            elif role == 'discovery':
+                self.audit_discovery(path, value, panel)
         for identifier, value in atlas['phenotypes'].items():
             if value['file']:
                 self.check((PUBLIC / value['file'].lstrip('/')).exists(), f'{identifier}: missing atlas file')
+            if value.get('scbasecountFile'):
+                self.check((PUBLIC / value['scbasecountFile'].lstrip('/')).exists(), f'{identifier}: missing scbasecount file')
         if 'cellIndex.json' in data:
             actual_cells = {(name, cell): values for name, cells in data['cellIndex.json']['cells'].items() for cell, values in cells.items()}
             expected_cells = {key: {direction: sorted(ids) for direction, ids in values.items()} for key, values in self.cell_hpo_ids.items()}
@@ -752,7 +824,7 @@ class Audit:
         if manifest is None:
             return
         groups = [archive['group'] for archive in manifest['archives']]
-        self.check(sorted(groups) == ['associations', 'trials', 'variants'], 'Published bundle groups are missing or duplicated')
+        self.check(sorted(groups) == ['associations', 'discovery', 'scbasecount', 'trials', 'variants'], 'Published bundle groups are missing or duplicated')
         for archive in manifest['archives']:
             group = archive['group']
             if group not in PUBLIC_SCHEMAS or archive['file'] != f'{group}.ndjson.gz':
@@ -796,6 +868,76 @@ class Audit:
             except (OSError, ValueError, KeyError, TypeError) as error:
                 self.fail(f'{path.name}: bundle decode failed: {error}')
 
+    def audit_discovery(self, path, value, panel):
+        meta = value['metadata']
+        kind = meta['kind']
+        if kind == 'discovery_genes':
+            genes = value.get('genes', [])
+            self.counts['discoveryGenes'] = len(genes)
+            self.check(meta.get('clinvarScope') == 'gene_scoped_clinvar_not_phenotype_assigned',
+                       f'{path.name}: missing gene-scoped ClinVar disclaimer')
+            self.check(meta.get('counts', {}).get('totalGenes') == len(genes),
+                       f'{path.name}: discovery gene count mismatch')
+            symbols = {item['g'] for item in genes}
+            self.check(panel.issubset(symbols), f'{path.name}: panel genes missing from discovery index')
+            for item in genes:
+                if item.get('cv') is not None:
+                    self.check(item['cv'].get('scope') == 'gene_scoped_clinvar_not_phenotype_assigned',
+                               f'{path.name}: {item["g"]} ClinVar record missing explicit scope stamp')
+        elif kind == 'discovery_hpo_genes':
+            hpo_map = value.get('hpo', {})
+            self.counts['discoveryHpoTerms'] = len(hpo_map)
+            self.check(meta.get('encoding') == 'delta_sorted_gene_indices', f'{path.name}: unexpected HPO encoding')
+            self.check(meta.get('hpoCount') == len(hpo_map), f'{path.name}: HPO count mismatch')
+        elif kind == 'discovery_expression':
+            cells = value.get('cells', [])
+            self.check(meta.get('atlas') in ALL_ATLASES, f'{path.name}: unknown atlas')
+            self.check(len(cells) == meta.get('cellCount'), f'{path.name}: cell count mismatch')
+            self.check(len(value.get('cdf', [])) == len(cells), f'{path.name}: CDF/cell length mismatch')
+
+    def audit_scbasecount(self, path, value, atlas):
+        identifier = value['hpo_id']
+        record = atlas['phenotypes'].get(identifier)
+        self.check(record is not None, f'{path.name}: no atlas index record')
+        if record is None:
+            return
+        stats = record['atlases'].get('CellWeaver_scBaseCount')
+        self.check(stats is not None, f'{path.name}: missing CellWeaver_scBaseCount stats in atlasIndex')
+        if stats is None:
+            return
+        rows = value['rows']
+        self.counts['scbasecountRows'] += len(rows)
+        self.check(stats['storedRows'] == len(rows), f'{path.name}: scbasecount retained-row count mismatch')
+        coverage = record.get('scbasecountCoverage', 'all_significant_rows')
+        self.check(coverage == value['_metadata']['coverage'], f'{path.name}: scbasecount coverage mismatch')
+        threshold = value['_metadata']['qThreshold']
+        seen = set()
+        for row in rows:
+            self.check(row['atlas'] == 'CellWeaver_scBaseCount', f'{path.name}: unexpected atlas in scbasecount file')
+            key = (row['atlas'], row['cell'])
+            self.check(key not in seen, f'{path.name}: duplicate scbasecount cell row: {key}')
+            seen.add(key)
+            estimate, q = row['estimate'], row['q']
+            direction = 'unknown' if estimate is None else 'positive' if estimate > 0 else 'negative' if estimate < 0 else 'zero'
+            significance = 'unknown' if q is None else 'significant' if q < threshold else 'not_significant'
+            self.check(row['direction'] == direction, f'{path.name}: direction mismatch')
+            self.check(row['significance'] == significance, f'{path.name}: significance mismatch')
+            if significance == 'significant' and direction in ('positive', 'negative'):
+                self.cell_hpo_ids[key][direction + 'HpoIds'].add(identifier)
+            if q is not None and 0 <= q < 0.05:
+                self.expected_cell_rows[key].append({**row, 'hpo_id': identifier})
+            if coverage == 'all_significant_rows':
+                self.check(significance == 'significant', f'{path.name}: nonsignificant row in significant-only coverage')
+        if coverage == 'all_tested_rows':
+            self.check(len(rows) == stats['testedRows'], f'{path.name}: all-tested scbasecount coverage truncated')
+        for direction, key in [('positive', 'positiveSignificant'), ('negative', 'negativeSignificant'), ('zero', 'zeroDirectionSignificant'), ('unknown', 'unknownDirectionSignificant')]:
+            count = sum(row['direction'] == direction and row['significance'] == 'significant' for row in rows)
+            self.check(count == stats[key], f'{path.name}/CellWeaver_scBaseCount: {key} mismatch')
+        positives = [row for row in rows if row['direction'] == 'positive' and row['significance'] == 'significant']
+        top = min(positives, key=lambda row: (row['q'], row['cell'])) if positives else None
+        self.check((stats['top']['cell'], stats['top']['q']) == (top['cell'], top['q']) if top and stats['top'] else top is None and stats['top'] is None,
+                   f'{path.name}/CellWeaver_scBaseCount: top must be positive and minimal-q')
+
     def audit_associations(self, path, value, atlas):
         identifier = value['hpo_id']
         record = atlas['phenotypes'].get(identifier)
@@ -826,6 +968,8 @@ class Audit:
             if record['coverage'] == 'all_significant_rows':
                 self.check(significance == 'significant', f'{path.name}: nonsignificant row in significant-only coverage')
         for name, stats in record['atlases'].items():
+            if name == 'CellWeaver_scBaseCount':
+                continue
             these = by_atlas[name]
             self.check(len(these) == stats['storedRows'], f'{path.name}/{name}: atlas count mismatch')
             if record['coverage'] == 'all_tested_rows':
