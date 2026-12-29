@@ -13,7 +13,7 @@ const exampleData = [
         description: (
             <>
                 Show me all the cells, diseases and genes associated with{" "}
-                <span className="text-purple-300 font-medium">
+                <span className="text-violet-300 font-semibold">
                     diabetic ketoacidosis
                 </span>
                 .
@@ -29,7 +29,7 @@ const exampleData = [
         description: (
             <>
                 Show me phenotypes closely linked to{" "}
-                <span className="text-purple-300 font-medium">microglia</span>{" "}
+                <span className="text-violet-300 font-semibold">microglia</span>{" "}
                 and genes that are highly active in these cells but not much in
                 others.
             </>
@@ -44,7 +44,7 @@ const exampleData = [
         description: (
             <>
                 Show me how the{" "}
-                <span className="text-purple-300 font-medium">
+                <span className="text-violet-300 font-semibold">
                     TP53 tumor suppressor gene
                 </span>{" "}
                 relates to various cell types, diseases and phenotypes.
@@ -60,15 +60,15 @@ const exampleData = [
         description: (
             <>
                 Show me all the phenotypes which are{" "}
-                <span className="text-purple-300 font-medium">
+                <span className="text-violet-300 font-semibold">
                     always associated with intellectual disability
                 </span>{" "}
                 but{" "}
-                <span className="text-purple-300 font-medium">
+                <span className="text-violet-300 font-semibold">
                     rarely cause death
                 </span>
                 . Additionally, only show phenotypes{" "}
-                <span className="text-purple-300 font-medium">
+                <span className="text-violet-300 font-semibold">
                     with associated cell types
                 </span>
                 .
@@ -84,11 +84,11 @@ const exampleData = [
         description: (
             <>
                 Find{" "}
-                <span className="text-purple-300 font-medium">
+                <span className="text-violet-300 font-semibold">
                     seizure genes with ClinVar P/LP pLoF variants
                 </span>{" "}
                 highly expressed in{" "}
-                <span className="text-purple-300 font-medium">
+                <span className="text-violet-300 font-semibold">
                     excitatory neurons
                 </span>{" "}
                 that satisfy single-AAV cargo budgets and ClinGen dosage gates.
@@ -104,12 +104,12 @@ const exampleData = [
         description: (
             <>
                 Inspect whether predicted cell types enrich for{" "}
-                <span className="text-purple-300 font-medium">
+                <span className="text-violet-300 font-semibold">
                     unseen post-freeze disease genes &amp; VUS proxies
                 </span>{" "}
                 (temporal HPO hold-out, GenCC dose-response with built-in
                 negative control) and{" "}
-                <span className="text-purple-300 font-medium">
+                <span className="text-violet-300 font-semibold">
                     status-blind clinical trials
                 </span>
                 .
@@ -154,12 +154,17 @@ export default function ExamplesSection() {
     const current = exampleData[activeExample];
 
     return (
-        <div className="backdrop-blur-sm bg-black/30 p-5 sm:p-8 rounded-xl shadow-2xl border border-purple-400/20 flex flex-col w-full">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-5 sm:mb-7">
-                <div className="text-2xl lg:text-4xl font-semibold leading-tight bg-clip-text text-transparent bg-gradient-to-r from-purple-300 to-indigo-300">
-                    Examples
+        <div className="backdrop-blur-md bg-slate-950/60 p-5 sm:p-8 rounded-2xl shadow-[0_24px_60px_rgba(2,6,23,0.55)] border border-violet-300/20 flex flex-col w-full">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-5 sm:mb-6">
+                <div>
+                    <div className="text-xs font-semibold uppercase tracking-[0.16em] text-violet-300/90 mb-1">
+                        Guided Workflows
+                    </div>
+                    <div className="text-2xl lg:text-4xl font-bold tracking-tight leading-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-violet-200 to-indigo-300">
+                        Interactive Examples
+                    </div>
                 </div>
-                <span className="text-xs sm:text-sm text-purple-200/80 font-mono">
+                <span className="text-xs sm:text-sm text-violet-200/90 font-mono px-2.5 py-1 rounded-full bg-slate-900/80 border border-violet-300/20">
                     {activeExample + 1} / {exampleData.length}
                 </span>
             </div>
@@ -172,35 +177,35 @@ export default function ExamplesSection() {
                 <AnimatePresence mode="wait">
                     <motion.div
                         key={activeExample}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.45, ease: "easeInOut" }}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.35, ease: "easeInOut" }}
                         className="h-full flex flex-col"
                     >
-                        <div className="bg-purple-900/30 rounded-xl p-5 sm:p-6 border border-purple-400/20 flex-grow">
+                        <div className="bg-slate-900/70 rounded-xl p-5 sm:p-6 border border-violet-300/20 shadow-inner flex-grow">
                             <div className="flex items-start sm:items-center gap-4">
-                                <div className="flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 text-purple-100 rounded-full bg-purple-800/50 p-2 border border-purple-400/25 shrink-0">
+                                <div className="flex items-center justify-center w-12 h-12 text-violet-100 rounded-xl bg-gradient-to-br from-violet-500/35 to-indigo-500/25 p-2 border border-violet-300/30 shrink-0 shadow-md">
                                     {current.icon}
                                 </div>
                                 <div className="min-w-0">
-                                    <span className="inline-block text-xs font-mono uppercase tracking-wider text-purple-300 mb-1">
+                                    <span className="inline-block text-[11px] font-mono uppercase tracking-wider text-violet-300 px-2 py-0.5 rounded-md bg-violet-500/15 border border-violet-300/20 mb-1.5">
                                         {current.badge}
                                     </span>
-                                    <h2 className="font-bold text-lg sm:text-xl md:text-2xl text-purple-50 leading-snug">
+                                    <h2 className="font-bold text-lg sm:text-xl md:text-2xl text-slate-50 leading-snug">
                                         {current.title}
                                     </h2>
                                 </div>
                             </div>
 
-                            <p className="mt-4 text-sm sm:text-base md:text-lg leading-relaxed text-purple-50">
+                            <p className="mt-4 text-sm sm:text-base md:text-lg leading-relaxed text-slate-200">
                                 {current.description}
                             </p>
 
                             <div className="mt-6">
                                 <button
                                     type="button"
-                                    className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold py-2.5 px-5 md:py-3 md:px-6 rounded-lg transition-all duration-200 transform hover:scale-105 shadow-lg flex items-center"
+                                    className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-semibold py-2.5 px-5 md:py-3 md:px-6 rounded-xl transition-all duration-200 hover:-translate-y-0.5 shadow-[0_10px_28px_rgba(124,58,237,0.35)] border border-violet-300/25 flex items-center cursor-pointer"
                                     onClick={() => navigate(current.path)}
                                 >
                                     <span className="flex items-center">
@@ -224,21 +229,21 @@ export default function ExamplesSection() {
                             key={item.id}
                             type="button"
                             onClick={() => handleDotClick(index)}
-                            className={`h-2.5 rounded-full transition-all duration-300 ${
+                            className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer border-0 ${
                                 index === activeExample
-                                    ? "w-6 bg-purple-300"
-                                    : "w-2.5 bg-purple-200/40 hover:bg-purple-200/70"
+                                    ? "w-7 bg-violet-400 shadow-[0_0_10px_rgba(167,139,250,0.65)]"
+                                    : "w-2.5 bg-slate-500/50 hover:bg-violet-300/70"
                             }`}
                             aria-label={`Example ${index + 1}: ${item.title}`}
                         />
                     ))}
                 </div>
 
-                <div className="flex space-x-3">
+                <div className="flex space-x-2.5">
                     <button
                         type="button"
                         onClick={() => handleArrowClick("prev")}
-                        className="w-9 h-9 rounded-full flex items-center justify-center bg-purple-800/40 hover:bg-purple-800/70 text-purple-100 transition-all duration-200 border border-purple-400/20"
+                        className="w-9 h-9 rounded-full flex items-center justify-center bg-slate-900/75 hover:bg-violet-600/60 text-violet-100 transition-all duration-200 border border-violet-300/25 hover:border-violet-300/55 cursor-pointer"
                         aria-label="Previous example"
                     >
                         <ArrowBack fontSize="small" />
@@ -246,7 +251,7 @@ export default function ExamplesSection() {
                     <button
                         type="button"
                         onClick={() => handleArrowClick("next")}
-                        className="w-9 h-9 rounded-full flex items-center justify-center bg-purple-800/40 hover:bg-purple-800/70 text-purple-100 transition-all duration-200 border border-purple-400/20"
+                        className="w-9 h-9 rounded-full flex items-center justify-center bg-slate-900/75 hover:bg-violet-600/60 text-violet-100 transition-all duration-200 border border-violet-300/25 hover:border-violet-300/55 cursor-pointer"
                         aria-label="Next example"
                     >
                         <ArrowForward fontSize="small" />

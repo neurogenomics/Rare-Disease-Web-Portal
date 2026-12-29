@@ -30,6 +30,7 @@ const MENU_ITEMS = [
     {
         key: "explore",
         label: "Explore",
+        popupClassName: "rd-header-submenu-popup",
         children: [
             { key: "phenotype", label: "By Phenotype" },
             { key: "celltype", label: "By Cell Type" },
@@ -43,6 +44,7 @@ const MENU_ITEMS = [
     {
         key: "evidence",
         label: "Evidence",
+        popupClassName: "rd-header-submenu-popup",
         children: [
             { key: "approved-therapies", label: "Treatment Evidence" },
             { key: "variants", label: "Genes & Variants" },
@@ -104,26 +106,29 @@ const CustomHeader = ({ activePageKey }) => {
         <ConfigProvider
             theme={{
                 token: {
-                    colorPrimary: "#8b5cf6",
+                    colorPrimary: "#7c3aed",
                     colorLink: "#6d28d9",
+                    colorText: "#0f172a",
                     borderRadius: 8,
                 },
                 components: {
                     Menu: {
-                        darkItemColor: "#111827",
-                        darkItemSelectedBg: "#8b5cf6",
-                        darkItemSelectedColor: "#ffffff",
-                        darkSubMenuItemBg: "#ffffff",
-                        darkPopupBg: "#ffffff",
+                        itemBg: "transparent",
                         subMenuItemBg: "#ffffff",
-                        subMenuItemSelectedColor: "#8b5cf6",
-                        darkItemHoverColor: "#8b5cf6",
-                        darkItemHoverBg: "#f5f3ff",
-                        itemColor: "#111827",
-                        itemHoverColor: "#8b5cf6",
+                        popupBg: "#ffffff",
+                        itemColor: "#1e293b",
+                        itemHoverColor: "#6d28d9",
                         itemHoverBg: "#f5f3ff",
-                        itemSelectedColor: "#ffffff",
-                        itemSelectedBg: "#8b5cf6",
+                        itemSelectedColor: "#6d28d9",
+                        itemSelectedBg: "#f5f3ff",
+                        horizontalItemHoverColor: "#6d28d9",
+                        horizontalItemHoverBg: "#f5f3ff",
+                        horizontalItemSelectedColor: "#6d28d9",
+                        horizontalItemSelectedBg: "#f5f3ff",
+                        subMenuItemSelectedColor: "#6d28d9",
+                        activeBarHeight: 2,
+                        activeBarBorderWidth: 0,
+                        horizontalLineHeight: "40px",
                     },
                     Layout: {
                         headerHeight: 60,
@@ -141,7 +146,7 @@ const CustomHeader = ({ activePageKey }) => {
                 </Link>
 
                 <Menu
-                    theme="dark"
+                    theme="light"
                     mode="horizontal"
                     selectedKeys={[selectedKey]}
                     items={MENU_ITEMS}
@@ -172,16 +177,21 @@ const CustomHeader = ({ activePageKey }) => {
                 open={drawerOpen}
                 onClose={() => setDrawerOpen(false)}
                 width={290}
+                rootClassName="rd-mobile-nav-drawer"
                 styles={{
                     header: {
-                        borderBottom: "1px solid #ede9fe",
+                        borderBottom: "1px solid rgba(15, 23, 42, 0.08)",
+                        background: "#ffffff",
                     },
                     body: {
                         padding: "10px 8px",
+                        background: "#ffffff",
+                        overflowX: "hidden",
                     },
                 }}
             >
                 <Menu
+                    theme="light"
                     mode="inline"
                     selectedKeys={[selectedKey]}
                     defaultOpenKeys={["explore", "evidence"]}
