@@ -236,6 +236,51 @@ SCHEMAS = {
         'primaryPortalComparison': obj(['tested_hpo_terms', 'total_populations', 'positive_sig_pairs', 'negative_sig_pairs', 'union_three_atlases', 'newly_celltyped_hpo_phenotypes', 'tissue_population_summary', 'resolution_gain_examples']),
         'matchedFreezeSensitivityComparison': obj(['tested_hpo_terms', 'total_populations', 'union_three_atlases']),
     }),
+    'mechanisticBenchmark.json': obj([
+        'contentSha256', 'schemaVersion', 'generatedAt', 'methodsDocPath',
+        'methodsCommitSha', 'methodsDocSha256', 'seed', 'seeds', 'nPermutations',
+        'atlases', 'gates', 'pillar1Logo', 'pillar2MechanismPartition',
+        'pillar3CrossAtlasTransfer', 'pillar4MatchedOutcomes', 'pillar5Endpoints',
+        'provenance',
+    ], {
+        'contentSha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+        'schemaVersion': STRING,
+        'generatedAt': STRING,
+        'methodsDocPath': STRING,
+        'methodsCommitSha': STRING,
+        'methodsDocSha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+        'seed': {'type': 'integer'},
+        'seeds': {'type': 'object'},
+        'nPermutations': {'type': 'integer', 'minimum': 1},
+        'atlases': {'type': 'array', 'minItems': 3, 'maxItems': 3, 'uniqueItems': True, 'items': {'enum': ALL_ATLASES}},
+        'gates': obj(['pillar1OlsConcordance1e10', 'pillar3LineageCoverageGe50Pct'], {
+            'pillar1OlsConcordance1e10': {'type': 'boolean'},
+            'pillar3LineageCoverageGe50Pct': {'type': 'boolean'},
+        }),
+        'pillar1Logo': obj(['concordanceGatePassed', 'paralogExclusionTableSize', 'uniqueClassITargetHpoPairs', 'atlases'], {
+            'concordanceGatePassed': {'type': 'boolean'},
+            'atlases': obj(ALL_ATLASES),
+        }),
+        'pillar2MechanismPartition': obj(['partitionCounts', 'totalAssessments', 'atlases', 'assessmentDetails'], {
+            'totalAssessments': NONNEGATIVE,
+            'atlases': obj(ALL_ATLASES),
+            'assessmentDetails': {'type': 'array'},
+        }),
+        'pillar3CrossAtlasTransfer': obj(['coverageGatePassed', 'atlasCoverage', 'matrix', 'pairs'], {
+            'coverageGatePassed': {'type': 'boolean'},
+            'atlasCoverage': obj(ALL_ATLASES),
+            'matrix': obj(ALL_ATLASES),
+            'pairs': {'type': 'array', 'minItems': 9, 'maxItems': 9},
+        }),
+        'pillar4MatchedOutcomes': obj(['cohort', 'armDefinition', 'atlases'], {
+            'atlases': obj(ALL_ATLASES),
+        }),
+        'pillar5Endpoints': obj(['curatedMultiEndpoint', 'ctgov'], {
+            'curatedMultiEndpoint': obj(['totalAssessments', 'totalEndpointResults', 'outcomeByMappingCounts', 'multiOutcomeAssessmentCount', 'atlases', 'multiOutcomeAssessments']),
+            'ctgov': obj(['status', 'funnel', 'rejectionLedger', 'deduplicatedAdjudicatedUnits', 'atlases']),
+        }),
+        'provenance': obj(['hpoTermsSha256', 'hpoVersion', 'curatedEvidenceSha256', 'endpointEvidenceSha256', 'atlasSources']),
+    }),
 }
 PUBLIC_SCHEMAS = {
     'associations': obj(['_metadata', 'hpo_id', 'rows'], {'rows': {'type': 'array', 'items': ASSOCIATION}}),
@@ -471,6 +516,29 @@ class Audit:
         self.check(len(source_ids) == len(curated['sources']), 'Duplicate curated source IDs')
         self.counts['curatedSources'] = len(source_ids)
         self.counts['curatedAssessments'] = len(curated['assessments'])
+        if 'mechanisticBenchmark.json' in data:
+            mech = data['mechanisticBenchmark.json']
+            p2 = mech['pillar2MechanismPartition']
+            self.check(p2['totalAssessments'] == len(curated['assessments']),
+                       'mechanisticBenchmark Pillar 2 totalAssessments differs from curatedEvidence')
+            self.check(sum(p2['partitionCounts'].values()) == p2['totalAssessments'] == len(p2['assessmentDetails']),
+                       'mechanisticBenchmark Pillar 2 partition counts do not sum to assessmentDetails')
+            p3_pairs = {(pair['sourceAtlas'], pair['targetAtlas']) for pair in mech['pillar3CrossAtlasTransfer']['pairs']}
+            expected_pairs = {(a, b) for a in ALL_ATLASES for b in ALL_ATLASES}
+            self.check(p3_pairs == expected_pairs, 'mechanisticBenchmark Pillar 3 matrix does not cover all 9 ordered atlas pairs')
+            p5_ctgov = mech['pillar5Endpoints']['ctgov']
+            ledger = p5_ctgov['rejectionLedger']
+            rejected_sum = sum(ledger[k] for k in ('composite_scale', 'survival', 'pk_pd_biomarker', 'safety_ae', 'unmapped_other'))
+            self.check(rejected_sum == ledger['totalRejected'], 'mechanisticBenchmark CT.gov rejection categories do not sum to totalRejected')
+            self.check(rejected_sum + ledger['mapped_single_hpo'] == p5_ctgov['funnel']['totalPrimaryOutcomes'],
+                       'mechanisticBenchmark CT.gov mapped + rejected outcomes do not equal totalPrimaryOutcomes')
+            p5a = mech['pillar5Endpoints']['curatedMultiEndpoint']
+            self.check(p5a['totalAssessments'] == len(curated['assessments']),
+                       'mechanisticBenchmark Pillar 5a totalAssessments differs from curatedEvidence')
+            self.check(p5a['multiOutcomeAssessmentCount'] == len(p5a['multiOutcomeAssessments']),
+                       'mechanisticBenchmark Pillar 5a multiOutcomeAssessmentCount mismatch')
+            self.counts['mechanisticLogoCases'] = len(mech['pillar1Logo']['atlases']['DescartesHuman']['cases'])
+            self.counts['mechanisticCtgovAdjudicatedUnits'] = p5_ctgov['deduplicatedAdjudicatedUnits']
         endpoints = data.get('endpointEvidence.json', {})
         endpoint_source_ids = {source['id'] for source in endpoints.get('sources', [])}
         self.check(len(endpoint_source_ids) == len(endpoints.get('sources', [])), 'Duplicate endpoint source IDs')

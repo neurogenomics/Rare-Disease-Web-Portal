@@ -189,7 +189,7 @@
 }
 
 /* =========================================================================
- * Sleek 3-Tab Pill Navigation + Inline Methodological Disclosure Pill
+ * Sleek 4-Tab Pill Navigation + Inline Methodological Disclosure Pill
  * ========================================================================= */
 .bm-nav-strip {
   display: flex;
@@ -201,28 +201,30 @@
 
 .bm-pill-tabs {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
   padding: 4px;
   background: #ece8f8;
   border: 1px solid #dfd8f3;
   border-radius: 11px;
+  max-width: 100%;
 }
 
 .bm-pill-tab {
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
-  padding: 7px 14px;
-  font-size: 13px;
+  padding: 7px 11px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--bm-muted);
   cursor: pointer;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -1301,13 +1303,14 @@
   border: 1px solid var(--bm-line);
 }
 
-.bm-vus-trend-bar div span {
+.bm-vus-trend-bar div > span {
   display: block;
   font-size: 10.5px;
   font-weight: 700;
   color: var(--bm-muted);
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
 .bm-vus-trend-bar div strong {
@@ -1514,8 +1517,425 @@
 }
 
 /* =========================================================================
+ * Tab 4: 5-Pillar Causal & Mechanistic Trials Suite
+ * ========================================================================= */
+.bm-takeaway-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bm-takeaway-tile {
+  appearance: none;
+  text-align: left;
+  cursor: pointer;
+  background: var(--bm-card);
+  border: 1px solid var(--bm-line);
+  border-top: 3px solid var(--bm-primary);
+  border-radius: 11px;
+  padding: 12px 13px;
+  box-shadow: var(--bm-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.bm-takeaway-tile:hover {
+  border-color: var(--bm-primary-line);
+  box-shadow: var(--bm-shadow-md);
+  transform: translateY(-1px);
+}
+
+.bm-takeaway-tile.is-pos {
+  border-top-color: #15803d;
+}
+
+.bm-takeaway-tile.is-warn {
+  border-top-color: #d97706;
+}
+
+.bm-takeaway-tile.is-neutral {
+  border-top-color: #475569;
+}
+
+.bm-takeaway-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.bm-takeaway-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--bm-muted);
+}
+
+.bm-takeaway-verdict {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.bm-takeaway-verdict.is-pos {
+  background: var(--bm-success-bg);
+  color: var(--bm-success);
+  border: 1px solid var(--bm-success-line);
+}
+
+.bm-takeaway-verdict.is-warn {
+  background: var(--bm-warn-bg);
+  color: var(--bm-warn);
+  border: 1px solid var(--bm-warn-line);
+}
+
+.bm-takeaway-verdict.is-neutral {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.bm-takeaway-headline {
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 800;
+  color: var(--bm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-takeaway-detail {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bm-muted);
+}
+
+.bm-mech-jump-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bm-jump-chip {
+  appearance: none;
+  border: 1px solid var(--bm-control-line);
+  background: var(--bm-subtle);
+  color: var(--bm-ink-soft);
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.bm-jump-chip:hover {
+  border-color: var(--bm-primary);
+  color: var(--bm-primary-hover);
+  background: var(--bm-primary-soft);
+}
+
+.bm-mech-3col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bm-mech-p1-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.bm-mech-p1-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bm-mech-p1-metrics span {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--bm-muted);
+}
+
+.bm-mech-p1-metrics strong {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--bm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-mech-p1-metrics strong.is-pos {
+  color: var(--bm-success);
+}
+
+.bm-mech-p1-metrics small {
+  font-size: 11px;
+  color: var(--bm-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-callout-slate {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.bm-mech-legend-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 11px;
+  color: var(--bm-muted);
+}
+
+.bm-paralog-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bm-gene-chip {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bm-primary-soft);
+  border: 1px solid #ddd6fe;
+  color: #4c1d95;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.bm-text-pos {
+  color: var(--bm-success);
+}
+
+.bm-text-neg {
+  color: var(--bm-danger);
+}
+
+.bm-mech-subclasses {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bm-mech-sub-card {
+  background: var(--bm-subtle);
+  border: 1px solid var(--bm-line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bm-mech-sub-card strong {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--bm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-table-scroll-md {
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.bm-mech-coverage-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bm-cov-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  background: var(--bm-subtle);
+  border: 1px solid var(--bm-line);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-mech-heatmap-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(290px, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.bm-pair-detail {
+  background: linear-gradient(180deg, #faf8ff 0%, #ffffff 100%);
+  border: 1px solid var(--bm-primary-line);
+  border-radius: 11px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--bm-shadow-sm);
+}
+
+.bm-pair-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.bm-pair-detail-head h3 {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--bm-ink);
+}
+
+.bm-pair-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.bm-pair-kv-grid > div {
+  background: #ffffff;
+  border: 1px solid var(--bm-line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bm-pair-kv-grid span {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--bm-muted);
+}
+
+.bm-pair-kv-grid strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--bm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-pair-kv-grid small {
+  font-size: 11px;
+  color: var(--bm-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-pair-footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed var(--bm-line);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--bm-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-balance-card {
+  background: var(--bm-subtle);
+  border: 1px solid var(--bm-line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bm-balance-card.is-active {
+  border-color: var(--bm-primary-line);
+  background: linear-gradient(180deg, #f8f5ff 0%, #ffffff 100%);
+}
+
+.bm-balance-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.bm-balance-smd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bm-balance-smd > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bm-balance-smd span {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--bm-muted);
+}
+
+.bm-balance-smd strong {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.bm-smd-arrow {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--bm-primary);
+}
+
+.bm-ep-mini-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+
+/* =========================================================================
  * Responsive Breakpoints (Tablet & 390px Mobile Zero-Overflow)
  * ========================================================================= */
+@media (max-width: 1180px) {
+  .bm-pill-tabs {
+    flex-wrap: wrap;
+  }
+  .bm-takeaway-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bm-mech-3col {
+    grid-template-columns: 1fr;
+  }
+  .bm-mech-subclasses {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bm-mech-heatmap-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1100px) {
   .bm-compare-grid {
     grid-template-columns: 1fr;
@@ -1555,6 +1975,11 @@
   }
   .bm-pill-tab {
     justify-content: space-between;
+    white-space: normal;
+  }
+  .bm-takeaway-strip,
+  .bm-mech-subclasses {
+    grid-template-columns: 1fr;
   }
   .bm-disclosure-pill {
     min-width: 0;
@@ -1564,7 +1989,8 @@
   .bm-expansion-strip {
     grid-template-columns: 1fr;
   }
-  .bm-compare-metrics {
+  .bm-compare-metrics,
+  .bm-pair-kv-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .bm-card {

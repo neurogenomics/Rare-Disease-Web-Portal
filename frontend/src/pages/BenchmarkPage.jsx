@@ -4,6 +4,12 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ConfigProvider } from 'antd';
 import CustomHeader from '../components/utilities/Header.jsx';
 import CustomFooter from '../components/utilities/Footer.jsx';
+import MechanisticValidationTab from '../components/benchmark/MechanisticValidationTab.jsx';
+import {
+  parseCrossAtlasMetric,
+  mechanisticToCsv,
+  buildMechanisticExportJson,
+} from '../lib/mechanisticBenchmarkModel.js';
 import {
   ATLAS_OPTIONS,
   COHORT_OPTIONS,
@@ -1513,7 +1519,7 @@ function VusPriorPanel({ vusData, vusError, atlas, onAtlasChange, cutoffId, onCu
               <strong>AUC = {Number(doseTests.jt_auc).toFixed(3)} (p = {formatPValue(doseTests.p_jt_1s, 100000)})</strong>
             </div>
             <div>
-              <span>Spearman Rank <span style={{ textTransform: 'none' }}>ρ</span></span>
+              <span style={{ whiteSpace: 'nowrap' }}>Spearman Rank <span style={{ textTransform: 'none' }}>ρ</span></span>
               <strong>ρ = {Number(doseTests.spearman_rho).toFixed(3)} (p = {formatPValue(doseTests.p_spearman_1s, 100000)})</strong>
             </div>
             <div>
@@ -2143,7 +2149,13 @@ function stopBadgeClass(stop) {
  * ========================================================================= */
 export default function BenchmarkPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const state = useMemo(() => parseBenchmarkParams(searchParams), [searchParams]);
+  const baseState = useMemo(() => parseBenchmarkParams(searchParams), [searchParams]);
+  const rawTab = searchParams.get('tab');
+  const state = useMemo(
+    () => (rawTab === 'mechanistic' ? { ...baseState, tab: 'mechanistic' } : baseState),
+    [baseState, rawTab],
+  );
+  const crossAtlasMetric = parseCrossAtlasMetric(searchParams.get('xmetric'));
 
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -2151,6 +2163,8 @@ export default function BenchmarkPage() {
   const [vusError, setVusError] = useState(null);
   const [scbcData, setScbcData] = useState(null);
   const [scbcLoading, setScbcLoading] = useState(true);
+  const [mechData, setMechData] = useState(null);
+  const [mechError, setMechError] = useState(null);
   const selected = (key, options) => options.find(o => o.id === searchParams.get(key))?.id || options[0].id;
   const vusCutoff = selected('freeze', VUS_CUTOFF_OPTIONS);
   const vusGenccExcl = selected('exclusion', VUS_GENCC_EXCL_OPTIONS);
@@ -2161,6 +2175,7 @@ export default function BenchmarkPage() {
   };
   const setVusCutoff = value => setVusOption('freeze', value);
   const setVusGenccExcl = value => setVusOption('exclusion', value);
+  const setCrossAtlasMetric = value => setVusOption('xmetric', parseCrossAtlasMetric(value));
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   useEffect(() => {
@@ -2202,6 +2217,17 @@ export default function BenchmarkPage() {
           setScbcLoading(false);
         }
       });
+    fetch('/data/evidence/mechanisticBenchmark.json')
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then(json => {
+        if (!cancelled) setMechData(json);
+      })
+      .catch(err => {
+        if (!cancelled) setMechError(err.message || 'Unable to load mechanistic benchmark snapshot');
+      });
     return () => {
       cancelled = true;
     };
@@ -2215,8 +2241,14 @@ export default function BenchmarkPage() {
     if (!Object.hasOwn(patch, 'page')) {
       next.page = 1;
     }
-    const params = serializeBenchmarkParams(next);
-    for (const key of ['plot', 'freeze', 'exclusion']) {
+    const params = serializeBenchmarkParams({
+      ...next,
+      tab: next.tab === 'mechanistic' ? 'therapy' : next.tab,
+    });
+    if (next.tab === 'mechanistic') {
+      params.set('tab', 'mechanistic');
+    }
+    for (const key of ['plot', 'freeze', 'exclusion', 'xmetric']) {
       if (searchParams.has(key)) params.set(key, searchParams.get(key));
     }
     setSearchParams(params, { replace: true });
@@ -2248,11 +2280,30 @@ export default function BenchmarkPage() {
   };
 
   const handleExportCsv = () => {
+    if (state.tab === 'mechanistic') {
+      const csv = mechanisticToCsv(mechData, state.atlas);
+      triggerDownload(`mechanistic-benchmark-${state.atlas}.csv`, csv, 'text/csv;charset=utf-8');
+      return;
+    }
     const csv = drilldownToCsv(filteredRows, state.atlas);
     triggerDownload(`therapy-benchmark-${state.cohort}-${state.atlas}-${state.circularity}.csv`, csv, 'text/csv;charset=utf-8');
   };
 
   const handleExportJson = () => {
+    if (state.tab === 'mechanistic') {
+      const obj = buildMechanisticExportJson(mechData, {
+        tab: 'mechanistic',
+        atlas: state.atlas,
+        nullKind: state.nullKind,
+        xmetric: crossAtlasMetric,
+      });
+      triggerDownload(
+        `mechanistic-benchmark-${state.atlas}.json`,
+        JSON.stringify(obj, null, 2) + '\n',
+        'application/json;charset=utf-8',
+      );
+      return;
+    }
     const obj = buildBenchmarkExportJson(data, state, filteredRows);
     triggerDownload(
       `therapy-benchmark-${state.cohort}-${state.atlas}-${state.circularity}.json`,
@@ -2284,6 +2335,10 @@ export default function BenchmarkPage() {
     scbasecount: {
       title: 'scBaseCount New Cell Types & Resolution',
       sub: 'Whole-body 42-tissue expansion (1,226 populations, 26.1M cells). Separates new coverage from additional positive associations.',
+    },
+    mechanistic: {
+      title: 'Causal & Mechanistic Clinical Trial Benchmark',
+      sub: 'Preregistered 5-pillar suite: LOGO monogenic rescue, blind 86/86 mechanism control, 3×3 cross-atlas transfer, modality/decade-matched trials, and posted CT.gov primary endpoints.',
     },
   }[state.tab];
 
@@ -2317,7 +2372,7 @@ export default function BenchmarkPage() {
               {state.tab === 'scbasecount' && (
                 <Link className="bm-btn is-primary" to="/phenotype">Browse gains →</Link>
               )}
-              {state.tab !== 'therapy' && (
+              {(state.tab === 'scbasecount' || state.tab === 'vus-prior') && (
                 <a
                   className="bm-btn bm-btn-dark"
                   download
@@ -2332,6 +2387,16 @@ export default function BenchmarkPage() {
                     Export CSV ({filteredRows.length.toLocaleString()})
                   </button>
                   <button type="button" className="bm-btn is-primary" onClick={handleExportJson} disabled={!data}>
+                    Export JSON
+                  </button>
+                </>
+              )}
+              {state.tab === 'mechanistic' && (
+                <>
+                  <button type="button" className="bm-btn bm-btn-dark" onClick={handleExportCsv} disabled={!mechData}>
+                    Export CSV
+                  </button>
+                  <button type="button" className="bm-btn is-primary" onClick={handleExportJson} disabled={!mechData}>
                     Export JSON
                   </button>
                 </>
@@ -2371,6 +2436,16 @@ export default function BenchmarkPage() {
               >
                 <span>scBaseCount New Cell Types</span>
                 <span className="bm-tab-badge is-accent">7.1×</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={state.tab === 'mechanistic'}
+                className="bm-pill-tab"
+                onClick={() => updateState({ tab: 'mechanistic' })}
+              >
+                <span>Causal &amp; Mechanistic Trials</span>
+                <span className="bm-tab-badge is-accent">5 Pillars</span>
               </button>
             </nav>
 
@@ -2436,6 +2511,20 @@ export default function BenchmarkPage() {
               scbcData={scbcData}
               scbcLoading={scbcLoading}
               onSwitchTab={tab => updateState({ tab, atlas: 'CellWeaver_scBaseCount' })}
+            />
+          )}
+
+          {/* TAB 4: Causal & Mechanistic Trials (5-Pillar Suite) */}
+          {state.tab === 'mechanistic' && (
+            <MechanisticValidationTab
+              mechData={mechData}
+              mechError={mechError}
+              atlas={state.atlas}
+              onAtlasChange={atlas => updateState({ atlas })}
+              nullKind={state.nullKind}
+              onNullKindChange={nullKind => updateState({ nullKind })}
+              crossAtlasMetric={crossAtlasMetric}
+              onCrossAtlasMetricChange={setCrossAtlasMetric}
             />
           )}
 
