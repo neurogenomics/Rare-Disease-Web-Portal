@@ -15,12 +15,12 @@ export function matches(row, text, column, state, scope, dictionary) {
         column < 0 ? dictionary[n].includes(state) : dictionary[n][column] === state));
 }
 
-export async function readRelease(manifest, file, signal) {
+export async function readRelease(manifest, file, signal, base = root) {
     const expected = manifest.hashes[file] ?? manifest.shards[file];
     if (!expected || !/^[a-f0-9]{20}$/.test(manifest.version)) throw Error('Unrecognised release');
     if (!globalThis.crypto?.subtle) throw Error('Secure connection required');
     if (cache.has(expected)) return cache.get(expected);
-    const response = await fetch(root + manifest.version + '/' + file, {signal});
+    const response = await fetch(base + manifest.version + '/' + file, {signal});
     if (!response.ok) throw Error('Missing release file');
     const bytes = await response.arrayBuffer();
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
