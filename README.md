@@ -18,6 +18,10 @@ modality requirements. See its [coverage](docs/therapeutic-evidence-coverage.md)
 [validation report](docs/validation-report.md). Source snapshots build locally;
 the branch is not evidence that the existing public deployment was updated.
 
+The [genome-wide therapeutic framework](docs/genome-wide-prioritisation.md)
+adds a research census at `/prioritize/census`. [Build and audit the release](docs/priority-census.md)
+to inspect disease-specific hypotheses, missing evidence and alternative routes.
+
 ## Abstract
 
 Rare diseases (RDs) collectively affect millions of individuals worldwide, presenting significant challenges in diagnostics and treatment due to their genetic and phenotypic diversity. Despite advances in cellular and genetic research, current platforms remain fragmented, often lacking effective data integration or intuitive visualizations, which hinders the exploration of complex relationships between phenotypes and genes. Additionally, most platforms do not incorporate cell type data and phenotype severity data, limiting their scope and utility for rare disease research.
