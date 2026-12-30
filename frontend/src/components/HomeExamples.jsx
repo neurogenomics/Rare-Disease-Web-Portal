@@ -3,40 +3,120 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { ArrowForward, ArrowBack } from "@mui/icons-material";
 import { BsFileEarmarkMedicalFill } from "react-icons/bs";
-import { FaDisease, FaDna, FaHeadSideMask } from "react-icons/fa";
+import { FaChartBar, FaCompass, FaDisease, FaDna, FaHeadSideMask } from "react-icons/fa";
 
 const exampleData = [
     {
         id: 1,
         title: "Phenotype Exploration",
-        description:
-            (<>Show me all the cells, diseases and genes associated with <span className="text-purple-300 font-medium">diabetic ketoacidosis</span>.</>),
+        badge: "HPO · Cell Associations",
+        description: (
+            <>
+                Show me all the cells, diseases and genes associated with{" "}
+                <span className="text-violet-300 font-semibold">
+                    diabetic ketoacidosis
+                </span>
+                .
+            </>
+        ),
         path: "/phenotype?jump=HP%3A0001953&db_type=DescartesHuman",
-        icon: <BsFileEarmarkMedicalFill className="text-3xl" />,
+        icon: <BsFileEarmarkMedicalFill className="text-2xl md:text-3xl" />,
     },
     {
         id: 2,
         title: "Cell Type Analysis",
-        description:
-            (<>Show me phenotypes closely linked to <span className="text-purple-300 font-medium">microglia</span> and genes that are highly active in these cells but not much in others.</>),
+        badge: "Atlas Profile · Specific Genes",
+        description: (
+            <>
+                Show me phenotypes closely linked to{" "}
+                <span className="text-violet-300 font-semibold">microglia</span>{" "}
+                and genes that are highly active in these cells but not much in
+                others.
+            </>
+        ),
         path: "/celltype?jump=Microglia&db_type=DescartesHuman&q_value=0.05",
-        icon: <FaDisease className="text-3xl" />,
+        icon: <FaDisease className="text-2xl md:text-3xl" />,
     },
     {
         id: 3,
         title: "Gene Relationships",
-        description:
-            (<>Show me how the <span className="text-purple-300 font-medium">TP53 tumor suppressor gene</span> relates to various cell types, diseases and phenotypes.</>),
+        badge: "Gene · Multi-Atlas Specificity",
+        description: (
+            <>
+                Show me how the{" "}
+                <span className="text-violet-300 font-semibold">
+                    TP53 tumor suppressor gene
+                </span>{" "}
+                relates to various cell types, diseases and phenotypes.
+            </>
+        ),
         path: "/gene?jump=7157",
-        icon: <FaDna className="text-3xl" />,
+        icon: <FaDna className="text-2xl md:text-3xl" />,
     },
     {
         id: 4,
         title: "Severity Search",
-        description:
-            (<>Show me all the phenotypes which are <span className="text-purple-300 font-medium">always associated with intellectual disability</span> but <span className="text-purple-300 font-medium">rarely cause death</span>. Additionally, only show phenotypes <span className="text-purple-300 font-medium">with associated cell types</span>.</>),
+        badge: "Clinical Severity · Occurrence",
+        description: (
+            <>
+                Show me all the phenotypes which are{" "}
+                <span className="text-violet-300 font-semibold">
+                    always associated with intellectual disability
+                </span>{" "}
+                but{" "}
+                <span className="text-violet-300 font-semibold">
+                    rarely cause death
+                </span>
+                . Additionally, only show phenotypes{" "}
+                <span className="text-violet-300 font-semibold">
+                    with associated cell types
+                </span>
+                .
+            </>
+        ),
         path: "/severity?intellectual_disability=33&death=01&impaired_mobility=03&physical_malformations=03&blindness=03&sensory_impairments=03&immunodeficiency=03&cancer=03&reduced_fertility=03&congenital_onset=03&severity_class=03&with1=true&without=false",
-        icon: <FaHeadSideMask className="text-3xl" />,
+        icon: <FaHeadSideMask className="text-2xl md:text-3xl" />,
+    },
+    {
+        id: 5,
+        title: "Genome-Wide Discovery Query",
+        badge: "Discovery · 6-Gate AAV Ledger",
+        description: (
+            <>
+                Find{" "}
+                <span className="text-violet-300 font-semibold">
+                    seizure genes with ClinVar P/LP pLoF variants
+                </span>{" "}
+                highly expressed in{" "}
+                <span className="text-violet-300 font-semibold">
+                    excitatory neurons
+                </span>{" "}
+                that satisfy single-AAV cargo budgets and ClinGen dosage gates.
+            </>
+        ),
+        path: "/discover?hpo=HP%3A0001250&atlas=DescartesHuman&cell=Excitatory_neurons&minPct=75&modality=aav-addition&vclass=plof&cellGate=supported&varGate=supported",
+        icon: <FaCompass className="text-2xl md:text-3xl" />,
+    },
+    {
+        id: 6,
+        title: "Therapy & Prospective VUS Benchmark",
+        badge: "Empirical Validation · Matched Nulls",
+        description: (
+            <>
+                Inspect whether predicted cell types enrich for{" "}
+                <span className="text-violet-300 font-semibold">
+                    unseen post-freeze disease genes &amp; VUS proxies
+                </span>{" "}
+                (temporal HPO hold-out, GenCC dose-response with built-in
+                negative control) and{" "}
+                <span className="text-violet-300 font-semibold">
+                    status-blind clinical trials
+                </span>
+                .
+            </>
+        ),
+        path: "/benchmark?tab=vus-prior",
+        icon: <FaChartBar className="text-2xl md:text-3xl" />,
     },
 ];
 
@@ -50,7 +130,7 @@ export default function ExamplesSection() {
         if (autoplay) {
             interval = setInterval(() => {
                 setActiveExample((prev) => (prev + 1) % exampleData.length);
-            }, 5000);
+            }, 6000);
         }
         return () => clearInterval(interval);
     }, [autoplay]);
@@ -71,10 +151,22 @@ export default function ExamplesSection() {
         }
     };
 
+    const current = exampleData[activeExample];
+
     return (
-        <div className="backdrop-blur-sm bg-black/30 p-8 rounded-xl shadow-2xl border border-purple-400/20 flex flex-col">
-            <div className="md:text-2xl lg:text-4xl font-semibold mb-7 leading-tight bg-clip-text text-transparent bg-gradient-to-r from-purple-300 to-indigo-300">
-                Examples
+        <div className="backdrop-blur-md bg-slate-950/60 p-5 sm:p-8 rounded-2xl shadow-[0_24px_60px_rgba(2,6,23,0.55)] border border-violet-300/20 flex flex-col w-full">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-5 sm:mb-6">
+                <div>
+                    <div className="text-xs font-semibold uppercase tracking-[0.16em] text-violet-300/90 mb-1">
+                        Guided Workflows
+                    </div>
+                    <div className="text-2xl lg:text-4xl font-bold tracking-tight leading-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-violet-200 to-indigo-300">
+                        Interactive Examples
+                    </div>
+                </div>
+                <span className="text-xs sm:text-sm text-violet-200/90 font-mono px-2.5 py-1 rounded-full bg-slate-900/80 border border-violet-300/20">
+                    {activeExample + 1} / {exampleData.length}
+                </span>
             </div>
 
             <div
@@ -85,42 +177,43 @@ export default function ExamplesSection() {
                 <AnimatePresence mode="wait">
                     <motion.div
                         key={activeExample}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.5, ease: "easeInOut" }}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.35, ease: "easeInOut" }}
                         className="h-full flex flex-col"
                     >
-                        {/* Example Content */}
-                        <div className="bg-purple-800/20 rounded-xl p-6 border border-purple-400/10 flex-grow">
-                            <div className="flex items-start md:items-center gap-4">
-                                <div className="flex items-center justify-center w-12 h-12 text-purple-100 rounded-full bg-purple-800/40 p-2 border border-purple-400/10 shrink-0">
-                                    {exampleData[activeExample].icon}
+                        <div className="bg-slate-900/70 rounded-xl p-5 sm:p-6 border border-violet-300/20 shadow-inner flex-grow">
+                            <div className="flex items-start sm:items-center gap-4">
+                                <div className="flex items-center justify-center w-12 h-12 text-violet-100 rounded-xl bg-gradient-to-br from-violet-500/35 to-indigo-500/25 p-2 border border-violet-300/30 shrink-0 shadow-md">
+                                    {current.icon}
                                 </div>
-                                <h2 className="font-bold text-xl md:text-2xl text-purple-100">
-                                    {exampleData[activeExample].title}
-                                </h2>
+                                <div className="min-w-0">
+                                    <span className="inline-block text-[11px] font-mono uppercase tracking-wider text-violet-300 px-2 py-0.5 rounded-md bg-violet-500/15 border border-violet-300/20 mb-1.5">
+                                        {current.badge}
+                                    </span>
+                                    <h2 className="font-bold text-lg sm:text-xl md:text-2xl text-slate-50 leading-snug">
+                                        {current.title}
+                                    </h2>
+                                </div>
                             </div>
 
-                            <p className="mt-4 text-base md:text-lg leading-relaxed text-purple-50">
-                                {exampleData[activeExample].description}
+                            <p className="mt-4 text-sm sm:text-base md:text-lg leading-relaxed text-slate-200">
+                                {current.description}
                             </p>
 
                             <div className="mt-6">
                                 <button
-                                    className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold py-2 px-4 md:py-3 md:px-6 rounded-lg transition-all duration-200 transform hover:scale-105 shadow-lg flex items-center"
-                                    onClick={() =>
-                                        navigate(
-                                            exampleData[activeExample].path
-                                        )
-                                    }
+                                    type="button"
+                                    className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white font-semibold py-2.5 px-5 md:py-3 md:px-6 rounded-xl transition-all duration-200 hover:-translate-y-0.5 shadow-[0_10px_28px_rgba(124,58,237,0.35)] border border-violet-300/25 flex items-center cursor-pointer"
+                                    onClick={() => navigate(current.path)}
                                 >
                                     <span className="flex items-center">
                                         Try This Query
-                                            <ArrowForward
-                                                className="ml-2"
-                                                fontSize="small"
-                                            />
+                                        <ArrowForward
+                                            className="ml-2"
+                                            fontSize="small"
+                                        />
                                     </span>
                                 </button>
                             </div>
@@ -129,33 +222,36 @@ export default function ExamplesSection() {
                 </AnimatePresence>
             </div>
 
-            <div className="flex justify-between items-center mt-6 pt-2">
-                <div className="flex space-x-3">
-                    {exampleData.map((_, index) => (
+            <div className="flex justify-between items-center mt-5 sm:mt-6 pt-2">
+                <div className="flex space-x-2.5 sm:space-x-3">
+                    {exampleData.map((item, index) => (
                         <button
-                            key={index}
+                            key={item.id}
+                            type="button"
                             onClick={() => handleDotClick(index)}
-                            className={`w-2.5 h-2.5 rounded-full transition-all duration-300 ${
+                            className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer border-0 ${
                                 index === activeExample
-                                    ? "bg-purple-300"
-                                    : "bg-purple-200/40 hover:bg-purple-200/60"
+                                    ? "w-7 bg-violet-400 shadow-[0_0_10px_rgba(167,139,250,0.65)]"
+                                    : "w-2.5 bg-slate-500/50 hover:bg-violet-300/70"
                             }`}
-                            aria-label={`Example ${index + 1}`}
+                            aria-label={`Example ${index + 1}: ${item.title}`}
                         />
                     ))}
                 </div>
 
-                <div className="flex space-x-3">
+                <div className="flex space-x-2.5">
                     <button
+                        type="button"
                         onClick={() => handleArrowClick("prev")}
-                        className="w-9 h-9 rounded-full flex items-center justify-center bg-purple-800/40 hover:bg-purple-800/60 transition-all duration-200 border border-purple-400/10"
+                        className="w-9 h-9 rounded-full flex items-center justify-center bg-slate-900/75 hover:bg-violet-600/60 text-violet-100 transition-all duration-200 border border-violet-300/25 hover:border-violet-300/55 cursor-pointer"
                         aria-label="Previous example"
                     >
                         <ArrowBack fontSize="small" />
                     </button>
                     <button
+                        type="button"
                         onClick={() => handleArrowClick("next")}
-                        className="w-9 h-9 rounded-full flex items-center justify-center bg-purple-800/40 hover:bg-purple-800/60 transition-all duration-200 border border-purple-400/10"
+                        className="w-9 h-9 rounded-full flex items-center justify-center bg-slate-900/75 hover:bg-violet-600/60 text-violet-100 transition-all duration-200 border border-violet-300/25 hover:border-violet-300/55 cursor-pointer"
                         aria-label="Next example"
                     >
                         <ArrowForward fontSize="small" />

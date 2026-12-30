@@ -224,3 +224,11 @@ test('a patient source measurement link clears phenotype and atlas filters while
   assert.equal(linked.get('disease'),'OMIM:613068');
   for (const key of ['hpo','cell','atlas','variant','caseId','scenario']) assert.equal(linked.has(key),false,key);
 });
+
+test('pre-wired CellWeaver_scBaseCount aliases normalize across biological context and explorer links', () => {
+  const ctx = biologicalContext('?db_type=CW&hpo=HP:0001250');
+  assert.equal(ctx.get('atlas'), 'CellWeaver_scBaseCount');
+  const explorer = buildExplorerHref('celltype', 'Retina__Rod_photoreceptor', '?atlas=SCBC');
+  assert.equal(paramsOf(explorer).get('atlas'), 'CellWeaver_scBaseCount');
+  assert.equal(paramsOf(explorer).get('db_type'), 'CellWeaver_scBaseCount');
+});

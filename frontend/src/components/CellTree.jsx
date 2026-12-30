@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import { useEffect, useState } from "react";
 import { Alert, Tree, Input } from "antd";
 import { portalGet, USE_PORTAL_SNAPSHOTS } from "../lib/portalAPI.js";
@@ -19,7 +20,7 @@ export default function CellTree({ db_type, onGetData, tourRefs = [] }) {
                 .then(({ data: response }) => {
                     if (!active) return;
                     const records = response.map(cell => ({ key: cell, title: cell.replaceAll('_', ' '), dataRef: { key: cell, title: cell.replaceAll('_', ' ') } }));
-                    if (!USE_PORTAL_SNAPSHOTS && (!search || search.toLowerCase() === 'all')) records.unshift({ key: 'All', title: 'All cells' });
+                    if (!USE_PORTAL_SNAPSHOTS && db_type !== 'CellWeaver_scBaseCount' && (!search || search.toLowerCase() === 'all')) records.unshift({ key: 'All', title: 'All cells' });
                     setData(records); setLoading(false);
                 }).catch(failure => { if (active) { setData([]); setError(failure.message); setLoading(false); } });
         }, 200);

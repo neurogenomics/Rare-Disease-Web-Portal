@@ -1,5 +1,5 @@
 import { BASE_API_URL } from '../../config.js';
-import { createSnapshotPortal, SnapshotUnavailable } from './snapshotPortal.js';
+import { createSnapshotPortal, SnapshotUnavailable, usesCellWeaverSnapshot } from './snapshotPortal.js';
 
 // Local staging has no Mongo service. Source snapshots make its covered
 // explorer paths reviewable without silently impersonating a live database.
@@ -21,7 +21,7 @@ function supportedOrigin(input) {
 }
 
 export async function portalFetch(input, options) {
-  if (USE_PORTAL_SNAPSHOTS && (!options?.method || options.method === 'GET') && supportedOrigin(input)) {
+  if ((USE_PORTAL_SNAPSHOTS || usesCellWeaverSnapshot(input)) && (!options?.method || options.method === 'GET') && supportedOrigin(input)) {
     try {
       const value = await snapshot.request(input);
       if (value !== undefined) return new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json', 'X-Portal-Evidence-Source': 'published-snapshot' } });

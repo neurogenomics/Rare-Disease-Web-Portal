@@ -1,3 +1,4 @@
+/* eslint-disable react/prop-types */
 import { portalFetch } from "../lib/portalAPI.js";
 import { useEffect, useState } from "react";
 import { Button, Modal, Tooltip, Alert, Table } from "antd";
@@ -98,12 +99,14 @@ export default function CellGeneAssociations({ hpID, hpName, cell, dbType }) {
         );
     };
 
-    async function fetchData({ hpID, cell }) {
+    useEffect(() => {
+        if (!modalVisible) return;
+        let active = true;
         setLoading(true);
         setSourceError(null);
         Promise.all([
             portalFetch(`${ONTOLOGY_API_URL}/api/network/annotation/${hpID}`),
-            portalFetch(`${BASE_API_URL}/gene1/${cell}/${dbType}`),
+            portalFetch(`${BASE_API_URL}/gene1/${encodeURIComponent(cell)}/${dbType}`),
         ])
             .then((responses) => {
                 return Promise.all(
@@ -111,6 +114,7 @@ export default function CellGeneAssociations({ hpID, hpName, cell, dbType }) {
                 );
             })
             .then(([cellGenesAllData, phenoGenes]) => {
+                if (!active) return;
                 // Only keep phenotype associated genes if they are also
                 // associated with the selected cell type
                 const cellGeneNames = cellGenesAllData.genes.map(
@@ -125,14 +129,14 @@ export default function CellGeneAssociations({ hpID, hpName, cell, dbType }) {
 
                 setData(phenoGenesFiltered);
                 setLoading(false);
-            }).catch(error => { setData([]); setSourceError(error.message); setLoading(false); });
-    }
-
-    useEffect(() => {
-        if (modalVisible) {
-            fetchData({ hpID, cell });
-        }
-    }, [modalVisible]);
+            }).catch(error => {
+                if (!active) return;
+                setData([]);
+                setSourceError(error.message);
+                setLoading(false);
+            });
+        return () => { active = false; };
+    }, [modalVisible, hpID, cell, dbType]);
 
     const modalContent = (
         <div className="flex flex-col space-y-4">

@@ -3,14 +3,14 @@ import { useState, useEffect } from "react";
 import { Alert, Button, Popover, Spin } from "antd";
 import { Histogram } from "@ant-design/plots";
 import { BASE_API_URL } from "../../../config";
-import axios from "axios";
+import { portalGet } from "../../lib/portalAPI.js";
 import { readSeverityDistribution, severityPercentile } from "../../lib/severityDistribution.js";
 
 // Rows share one source request; a failed request stays unavailable until an explicit retry.
 let distributionRequest;
 function loadDistribution(retry = false) {
     if (!distributionRequest || retry) {
-        distributionRequest = axios.get(`${BASE_API_URL}/api/severity-scores`)
+        distributionRequest = portalGet(`${BASE_API_URL}/api/severity-scores`)
             .then(response => readSeverityDistribution(response.data));
     }
     return distributionRequest;

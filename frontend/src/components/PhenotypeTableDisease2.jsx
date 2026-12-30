@@ -1,3 +1,5 @@
+import { positiveEnrichment } from "../lib/atlasComparison";
+import { Link } from "react-router-dom";
 import { legacyExplorerHref } from "../lib/legacyExplorerLink.js";
 import { portalFetch } from "../lib/portalAPI.js";
 import { useEffect, useRef, useState } from "react";
@@ -95,7 +97,6 @@ const DemoColumn = (data) => {
         },
         height: 570,
     };
-    ``;
     return <Column {...config} ref={chartRef} />;
 };
 
@@ -104,44 +105,35 @@ const PhenotypeTableDisease = (hpid) => {
     const [loading, setLoading] = useState(false);
     const [sourceError, setSourceError] = useState(null);
 
+    const [showChart, setShowChart] = useState(false);
     const [chart, setChart] = useState([]);
 
-    const fetchData = () => {
+    const { hpid: id, dbType: atlas } = hpid;
+    useEffect(() => {
+        let active = true;
         setLoading(true);
         setSourceError(null);
-        let hppp = hpid.hpid;
-        portalFetch(
-            `${BASE_API_URL}/api/cellByHpoid1?hpo_id=${hppp}&db_type=${hpid.dbType}`
-        )
-            .then((res) => { if (!res.ok) throw new Error("Source unavailable"); return res.json(); })
-            .then((data) => {
-                // let filteredData = data.filter((item) => item.q < 0.99999); // Remove data where q is nearly 1, i.e. practically no association
-                let temp = [];
-                data.forEach((item) => {
-                    item.key = item.id;
-                    if (typeof item.q !== 'number' || !Number.isFinite(item.q) || item.q <= 0 || item.q > 1) return;
-                    temp.push({
-                        q: Math.log10(item.q) * -1,
-                        Cell: item.celltype_name,
-                    });
-                });
-                setChart(temp);
-                setData(data);
-                setLoading(false);
-            }).catch(error => { setData([]); setSourceError(error.message); setLoading(false); });
-    };
-
-    useEffect(() => {
-        if (hpid.hpid) {
-            fetchData();
-        }
-    }, [hpid]);
+        const query = new URLSearchParams({hpo_id: id, db_type: atlas});
+        portalFetch(`${BASE_API_URL}/api/cellByHpoid1?${query}`)
+            .then(res => { if (!res.ok) throw new Error("Source unavailable"); return res.json(); })
+            .then(rows => {
+                if (!active) return;
+                const enriched = rows.filter(row => positiveEnrichment(row)).sort((a,b) =>
+                    a.q - b.q || b.estimate - a.estimate || a.celltype_name.localeCompare(b.celltype_name));
+                setChart(enriched.filter(row => row.q > 0).map(row => ({
+                    q: -Math.log10(row.q), Cell: row.celltype_name,
+                })));
+                setData(enriched);
+            }).catch(error => {
+                if (active) { setData([]); setChart([]); setSourceError(error.message); }
+            }).finally(() => { if (active) setLoading(false); });
+        return () => { active = false; };
+    }, [id, atlas]);
 
     const columns = [
-        { title: "Direction", dataIndex: "direction", key: "direction" },
-        { title: "Signed estimate", dataIndex: "estimate", key: "estimate", render: value => typeof value === "number" && Number.isFinite(value) ? value.toPrecision(4) : "Unknown" },
         {
             title: "Cell Type",
+            width: "39%",
             dataIndex: "celltype_name",
             key: "celltype_name",
             sorter: (a, b) => a.celltype_name.localeCompare(b.celltype_name),
@@ -150,19 +142,21 @@ const PhenotypeTableDisease = (hpid) => {
                 return (
                     <div className="flex flex-row space-x-2 items-center">
                     <Tooltip title="Click to launch search for all associations with this cell type">
-                    <a
+                    <Link
                         style={{ textDecoration: "underline" }}
-                        href={legacyExplorerHref("celltype", text, { hpo: hpid.hpid, atlas: record.celltype_database })}
+                        to={legacyExplorerHref("celltype", text, { hpo: hpid.hpid, atlas: record.celltype_database || atlas })}
                         className="cursor-pointer text-blue-950"
                     >
                         {formatText(text)}
-                    </a>
+                    </Link>
                     </Tooltip>
-                    <CellGeneAssociations hpID={hpid.hpid} hpName={hpid.hpname} cell={text} dbType={record.celltype_database} />
+                    <CellGeneAssociations hpID={hpid.hpid} hpName={hpid.hpname} cell={text} dbType={record.celltype_database || atlas} />
                     </div>
                 );
             },
         },
+        { title: "Estimate (β)", dataIndex: "estimate", key: "estimate",
+          sorter: (a,b) => a.estimate - b.estimate, render: value => value.toPrecision(4) },
         {
             title: (
                 <>
@@ -175,6 +169,8 @@ const PhenotypeTableDisease = (hpid) => {
             sortDirections: ["ascend", "descend"],
             render: (num) => formatQ(num),
         },
+        { title: "Discovery", key: "discover", render: (_, row) =>
+            <Link to={'/discover?' + new URLSearchParams({hpo:id, atlas, cell:row.celltype_name})}>Inspect genes →</Link> },
     ];
     const expandedRowRender = (record) => {
         const columns = [
@@ -224,7 +220,7 @@ const PhenotypeTableDisease = (hpid) => {
         });
 
         return (
-            <Table columns={columns} dataSource={data1} pagination={false} />
+            <Table rowKey="Target" columns={columns} dataSource={data1} pagination={false} />
         );
     };
     const download = () => {
@@ -262,25 +258,23 @@ const PhenotypeTableDisease = (hpid) => {
         <>
             <Spin spinning={loading}>
             {sourceError && <Alert type="warning" showIcon message="Source unavailable; associations remain unknown" description={sourceError} style={{ marginBottom: 12 }} />}
-            {data?.[0]?.snapshot_coverage && <Alert type="info" showIcon style={{ marginBottom: 12 }}
-                message={data[0].snapshot_coverage === 'all_tested_rows' ? 'All retained tested rows for this phenotype and atlas' : 'Only significant source rows are retained for this phenotype'}
-                description="Positive and negative estimates are shown separately. Statistical significance does not establish cell causality; missing rows outside the declared snapshot scope are unknown." />}
-                <p className="text-sm text-gray-600">The chart omits q values reported as zero and invalid values because their logarithms cannot be plotted reliably. The table retains the source values. Association significance does not establish cellular causality.</p>
-                {chart.length > 0 && (
-                    <>
+            {chart.length > 0 && (
+                    <details className="ac-check" onToggle={event => setShowChart(event.currentTarget.open)}>
+                        <summary>Enrichment chart</summary>
+                        <p>Source q values reported as zero appear only in the table because the chart uses a logarithmic scale.</p>
                         <Button
                             style={{ float: "right", width: 50 }}
                             type="primary"
                             icon={<DownloadOutlined />}
-                            size="small"
+                            size="small" aria-label="Download chart"
                             onClick={download}
                         />
                         <br />
-                        <DemoColumn
+                        {showChart && <DemoColumn
                             data={chart}
                             decimalPoints={hpid.decimalPoints}
-                        />
-                    </>
+                        />}
+                    </details>
                 )}
                 <Table
                     scroll={{ x: 500, y: 600 }}
@@ -290,8 +284,8 @@ const PhenotypeTableDisease = (hpid) => {
                         defaultExpandedRowKeys: ["0"],
                     }}
                     dataSource={data}
-                rowKey={record => record.id || record.celltype || record.hpo_id}
-                locale={{ emptyText: sourceError ? "Source unavailable; associations remain unknown." : "No rows in this source view; review the published coverage limits." }}
+                rowKey={record => record.id || record.celltype_name}
+                locale={{ emptyText: sourceError ? "Source unavailable; associations remain unknown." : "No positive enrichments at q < 0.05 in this atlas." }}
                     sortDirections={["descend", "ascend"]}
                     showSorterTooltip={true}
                 />

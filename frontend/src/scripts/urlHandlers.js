@@ -3,6 +3,7 @@ export function urlParser(page) {
         const shortForms = {
             DescartesHuman: "DH",
             HumanCellLandscape: "HCL",
+            CellWeaver_scBaseCount: "CW",
         };
 
         // If db is a key in shortForms, return db as is
@@ -113,7 +114,12 @@ export function urlParser(page) {
 
 export function updatedExplorerUrl(pathname, search, items) {
     const searchParams = new URLSearchParams(search);
-    const atlas = value => ({ DH: 'DescartesHuman', HCL: 'HumanCellLandscape' })[value] || value;
+    const atlas = value => ({
+        DH: 'DescartesHuman',
+        HCL: 'HumanCellLandscape',
+        CW: 'CellWeaver_scBaseCount',
+        SCBC: 'CellWeaver_scBaseCount',
+    })[value] || value;
     if (Object.hasOwn(items, 'db_type')) {
         const previous = atlas(searchParams.get('atlas') || searchParams.get('db_type'));
         const next = atlas(items.db_type);

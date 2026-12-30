@@ -47,7 +47,7 @@
 .rd-example-list h3 { margin: 6px 0 8px; color: var(--home-ink); font-size: 17px; }
 .rd-example-list p { font-size: 13px; }
 .rd-example-list b { display: block; margin-top: 10px; font-size: 13px; font-weight: 500; }
-.rd-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 24px; }
+.rd-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 24px; }
 .rd-tools > a { display: block; padding: 20px; }
 .rd-tools h3 { margin: 0 0 8px; font-size: 17px; }
 .rd-tools p { font-size: 14px; }
@@ -57,7 +57,7 @@
 .rd-home-notice a:hover, .rd-actions > a:not(.rd-primary):hover { text-decoration: underline; }
 
 @media (max-width: 900px) {
-  .rd-chain { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rd-chain, .rd-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rd-questions { grid-template-columns: 1fr; }
 }
 

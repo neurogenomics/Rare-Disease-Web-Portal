@@ -1,0 +1,65 @@
+{
+  "frozenAt": "2026-12-30T09:55:43.703975+00:00",
+  "inputs": {
+    "backend/data/phenotype_to_genes.tsv.gz": {
+      "bytes": 10922650,
+      "sha256": "29f0ccf8d623867016450b9bff461a70703e956f09a41a930b840ae7a92a156e"
+    },
+    "data/evidence/published/discovery.ndjson.gz": {
+      "bytes": 6632658,
+      "sha256": "751f8a5216c159dddf92f28515dac9c5553a7c364f0195d23ab336987f7b343a"
+    },
+    "data/evidence/raw/MANE.GRCh38.v1.5.summary.txt.gz": {
+      "bytes": 1115288,
+      "sha256": "d10ace2720681a3b2e0eefd9da4f551274a6b4141ac9bfd6a2565dfb6e9ad55c"
+    },
+    "data/evidence/raw/variant_summary.txt.gz": {
+      "bytes": 459392210,
+      "sha256": "317873b4521a42fe77aa8114ee0af0f7c508d013f4c4352b32162730bf858065"
+    },
+    "data/hpo_severity_score.json": {
+      "bytes": 23694625,
+      "sha256": "b786df305680e5bd1ed2de92867a1e3c637204624453f7830944d198c68174d8"
+    },
+    "epidemiology.xml": {
+      "bytes": 27219028,
+      "sha256": "c13336e3d34eb17b2ae81a96c8af8c871aa8f8aec83e28a12e9a6164d9216f26",
+      "url": "https://www.orphadata.com/data/xml/en_product9_prev.xml"
+    },
+    "g2p.csv": {
+      "bytes": 2698122,
+      "sha256": "17eea6b303165dd339dcffb5a4a9556ce0daccfdc6a7d1149c924f8550ecc4e9",
+      "url": "https://www.ebi.ac.uk/gene2phenotype/api/panel/all/download"
+    },
+    "gencc.tsv": {
+      "bytes": 27548769,
+      "sha256": "020c236eebeb57792b11d11b228807e4f39fe64ff46e0c3a88a5ca9cc9762e8b",
+      "url": "https://search.thegencc.org/download/action/submissions-export-tsv"
+    },
+    "genes.xml": {
+      "bytes": 36284822,
+      "sha256": "0cc79a5415d59757ba15c559be18cb79bb620a3c08ff0f2773dd978eb7cecc87",
+      "url": "https://www.orphadata.com/data/xml/en_product6.xml"
+    },
+    "history.xml": {
+      "bytes": 13051693,
+      "sha256": "7933ce9809f63f299383a19616952ff1230d5dd9b2a716e1cbed82bb65268327",
+      "url": "https://www.orphadata.com/data/xml/en_product9_ages.xml"
+    },
+    "mondo.obo": {
+      "bytes": 53435198,
+      "sha256": "925a531c463303ea2c00e00ba9c9b36a9651ffcea288134f0bc5c40ee50d65b9",
+      "url": "https://purl.obolibrary.org/obo/mondo.obo"
+    },
+    "orpha.xml": {
+      "bytes": 74265554,
+      "sha256": "ac15922c32b6cb61aad3a6a6e9087dcab51fbd337d41ffd4d59a914715c09174",
+      "url": "https://www.orphadata.com/data/xml/en_product1.xml"
+    },
+    "phenotype.hpoa": {
+      "bytes": 36317805,
+      "sha256": "ea804e729c3560e095bfe88b475911006c4abc9150bd64eedb7a0cb0d84e9f74",
+      "url": "https://purl.obolibrary.org/obo/hp/hpoa/phenotype.hpoa"
+    }
+  }
+}

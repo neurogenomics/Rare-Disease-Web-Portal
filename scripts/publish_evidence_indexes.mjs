@@ -1,3 +1,4 @@
+import { publishComparison } from './publish_comparison.mjs';
 // Large indexes are fetched as data, so they do not inflate the executable bundle.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { existsSync } from 'node:fs';
@@ -9,7 +10,8 @@ const destination = new URL('frontend/public/data/evidence/', root);
 mkdirSync(destination, { recursive: true });
 const bundleDir = new URL('data/evidence/published/', root);
 if (existsSync(new URL('manifest.json', bundleDir))) await restoreSnapshots(bundleDir, destination);
-for (const name of ['atlasIndex','genePhenotypes','hpoTerms','geneExpression','dosageEvidence','trialIndex','cellIndex']) {
+const datasets = ['atlasIndex','genePhenotypes','hpoTerms','geneExpression','dosageEvidence','trialIndex','cellIndex','therapyBenchmark','vusPriorSummary','scbasecountComparison','mechanisticBenchmark'];
+for (const name of datasets) {
   copyFileSync(new URL(name + '.json', source), new URL(name + '.json', destination));
 }
 copyFileSync(new URL('frontend/src/data/hpoSeverity.json', root), new URL('hpoSeverity.json', destination));
@@ -35,5 +37,9 @@ for (const symbol of Object.keys(associations.genes)) {
 }
 writeFileSync(new URL('geneIdentifiers.json', source), JSON.stringify(identifiers) + '\n');
 copyFileSync(new URL('geneIdentifiers.json', source), new URL('geneIdentifiers.json', destination));
+publishComparison(destination, new URL('data/evidence/raw/sensitivity.json', root));
 const reverseRows = publishCellSnapshots(destination);
-console.log(`Published nine evidence datasets, a ${Object.keys(identifiers).length}-gene identifier bridge and ${reverseRows.toLocaleString()} signed reverse cell rows (q < 0.05).`);
+const discoveryStatus = existsSync(new URL('discovery/genes.json', destination))
+  ? ' and genome-wide discovery snapshots'
+  : '';
+console.log(`Published ${datasets.length} evidence datasets, a ${Object.keys(identifiers).length}-gene identifier bridge, ${reverseRows.toLocaleString()} signed reverse cell rows (q < 0.05)${discoveryStatus}.`);

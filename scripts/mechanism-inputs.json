@@ -1,0 +1,16 @@
+{
+  "scv.gz": {
+    "url": "https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/submission_summary.txt.gz",
+    "sha256": "03a8bcda24f3bbd6de7d4ecb14df16b62e6ed6fe1d09744b38e6fa1373d38ec8"
+  },
+  "glof.parquet": {
+    "url": "https://huggingface.co/datasets/victormaricato/glof/resolve/603256c875d962494ca30153dded1f92972ef928/glof_dataset.parquet",
+    "sha256": "02a626dbf5ef30f70fb2319e6d48e12c70f29214b2929bf416f7014e5d439deb"
+  },
+  "MANE.GRCh38.v1.5.refseq_genomic.gff.gz": {
+    "sha256": "040f0d4056de2e9a416cd52bc20ff07ef403baadf5f5968faf188907893f6002"
+  },
+  "clingen-dosage-GRCh38.tsv": {
+    "sha256": "e61cbc55bac615d82b3dee6dcf416940f67acc15619380dd25cc538c1d6f6522"
+  }
+}
