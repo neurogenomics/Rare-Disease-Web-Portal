@@ -400,3 +400,6 @@ docs/research-recovery.md
 
 # Rebuild locally from frozen external inputs.
 frontend/public/data/priority/
+
+# Optional class index built from the frozen therapeutic census.
+frontend/public/data/mechanisms/
