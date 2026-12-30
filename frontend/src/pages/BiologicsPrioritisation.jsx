@@ -7,6 +7,7 @@ import CustomFooter from '../components/utilities/Footer';
 import { downloadData } from '../lib/evidenceModel';
 import { readRelease } from '../lib/priorityCensus';
 import {
+    COMPETITION_TIER_LABELS,
     DELIVERY_LABELS,
     GATE_LABELS,
     filterBiologicsRows,
@@ -68,6 +69,76 @@ function StratumDetail({ detail, classMap }) {
                     </ul>
                 )}
             </section>
+            {detail.competition && (
+                <section>
+                    <h3>Multi-Registry Competitive Landscape</h3>
+                    <p>
+                        <strong>Status:</strong> {COMPETITION_TIER_LABELS[detail.competition.tier] || detail.competition.tier}
+                        {detail.competition.activeBiologicModalities?.length
+                            ? ` · Active biologic classes: ${detail.competition.activeBiologicModalities.join(', ')}`
+                            : ''}
+                    </p>
+                    {!!detail.competition.otExactApproved?.length && (
+                        <p><strong>Approved (OT 26.12):</strong> {detail.competition.otExactApproved.map((d) => `${d.name} (${d.type})`).join(', ')}</p>
+                    )}
+                    {!!detail.competition.otExactBiologicActive?.length && (
+                        <p><strong>Clinical Biologics (OT 26.12):</strong> {detail.competition.otExactBiologicActive.map((d) => `${d.name} [${d.type}, ${d.stage}]`).join(', ')}</p>
+                    )}
+                    {!!detail.competition.ctgovActiveBiologic?.length && (
+                        <ul>
+                            {detail.competition.ctgovActiveBiologic.slice(0, 5).map((t) => (
+                                <li key={t.nctId}>
+                                    <strong>{t.nctId}</strong> ({t.modality}, {(t.phases || []).join('/') || 'NA'}, {t.status}) — {t.title} [{t.sponsor}]
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {!!detail.competition.otAdjacentTargetActive?.length && (
+                        <p><strong>Adjacent-indication drugs on same target:</strong> {detail.competition.otAdjacentTargetActive.map((d) => `${d.name} (${d.type}, ${d.stage})`).join(', ')}</p>
+                    )}
+                    {!!detail.competition.otDiseasePathwayActive?.length && (
+                        <p><strong>Same-disease pathway competitors:</strong> {detail.competition.otDiseasePathwayActive.map((d) => `${d.name} (${d.type}, ${d.stage})`).join(', ')}</p>
+                    )}
+                    {detail.competition.epmcPreclinical && (
+                        <p><strong>Europe PMC preclinical biologic sweep:</strong> {num(detail.competition.epmcPreclinical.preclinicalHits)} hits</p>
+                    )}
+                </section>
+            )}
+            {detail.crossSpecies && (
+                <section>
+                    <h3>Mammalian Phenotype Ontology (MGI/MPO), IMPC &amp; ZFIN Cross-Species Evidence</h3>
+                    <p>
+                        <strong>Mouse Null KO:</strong>{' '}
+                        {detail.crossSpecies.hasMouseKoData
+                            ? `Hom=${num(detail.crossSpecies.koHomPhenoCount)} MP terms · Het=${num(detail.crossSpecies.koHetPhenoCount)} MP terms · IMPC=${detail.crossSpecies.impcViability} · Hom lethal=${detail.crossSpecies.koHomLethal ? 'Yes' : 'No'}`
+                            : 'No MGI/IMPC mouse knockout data'}
+                        {' · '}
+                        <strong>ZFIN Zebrafish:</strong> {num(detail.crossSpecies.zfinPhenoCount)} abnormal mutant terms
+                    </p>
+                    <p>
+                        <strong>Propagated KO organ phenocopy:</strong>{' '}
+                        {[
+                            detail.crossSpecies.mpNeurodegen && 'Neurodegeneration (MP:0002229)',
+                            detail.crossSpecies.mpMicrogliaGliosis && 'Microglia/Gliosis',
+                            detail.crossSpecies.mpMyelin && 'Myelin/Demyelination',
+                            detail.crossSpecies.mpLysosome && 'Lysosome/Lipofuscin',
+                            detail.crossSpecies.mpSeizure && 'Seizures',
+                            detail.crossSpecies.mpAtaxia && 'Ataxia',
+                            detail.crossSpecies.mpCardio && 'Cardiovascular',
+                            detail.crossSpecies.mpHematopoietic && 'Hematopoietic',
+                        ].filter(Boolean).join(' · ') || 'No flagged neuro/myelin/microglia/organ branch'}
+                    </p>
+                    {!!detail.crossSpecies.sampleKoPhenotypes?.length && (
+                        <p><strong>Sample KO phenotypes:</strong> {detail.crossSpecies.sampleKoPhenotypes.join('; ')}</p>
+                    )}
+                    {detail.crossSpecies.tgWtOverexpToxicity && (
+                        <p role="alert">
+                            <strong>Mouse WT Transgenic Overexpression Toxicity Alert:</strong>{' '}
+                            {num(detail.crossSpecies.tgWtOverexpPhenoCount)} MP terms ({(detail.crossSpecies.sampleTgWtPhenotypes || []).join('; ')}) — enforce upper dosage ceiling before AAV/CRISPRa upregulation.
+                        </p>
+                    )}
+                </section>
+            )}
             <section>
                 <h3>Six Independent Non-Collapsed Claims</h3>
                 <ul>
@@ -112,7 +183,11 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
     const gate = params.get('gate') || '';
     const delivery = params.get('delivery') || '';
     const route = params.get('route') || '';
+    const competitionTier = params.get('comp') || '';
     const unoccupiedOnly = params.get('unoccupied') === '1';
+    const strictWhiteSpaceOnly = params.get('ws') === '1';
+    const mouseNeuroPhenocopyOnly = params.get('mpneuro') === '1';
+    const excludeWtOverexpTox = params.get('notgtox') === '1';
     const paralogOnly = params.get('paralog') === '1';
 
     const classMap = useMemo(
@@ -120,8 +195,11 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
         [manifest]
     );
     const filtered = useMemo(
-        () => filterBiologicsRows(rows, { q, modality, gate, delivery, route, unoccupiedOnly, paralogOnly }),
-        [rows, q, modality, gate, delivery, route, unoccupiedOnly, paralogOnly]
+        () => filterBiologicsRows(rows, {
+            q, modality, gate, delivery, route, competitionTier,
+            unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, paralogOnly,
+        }),
+        [rows, q, modality, gate, delivery, route, competitionTier, unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, paralogOnly]
     );
     const modalitySummary = useMemo(
         () => summarizeByModality(filtered, manifest.biologicClasses || []),
@@ -206,9 +284,23 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                                 {Object.entries(DELIVERY_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
                             </select>
                         </label>
+                        <label>Competitive occupancy
+                            <select value={competitionTier} onChange={(e) => update({ comp: e.target.value })}>
+                                <option value="">All competition tiers</option>
+                                {Object.entries(COMPETITION_TIER_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
                         <label>
-                            <input type="checkbox" checked={unoccupiedOnly} onChange={(e) => update({ unoccupied: e.target.checked ? '1' : '' })} />
-                            {' '}Disease-scoped Open Targets unoccupied only
+                            <input type="checkbox" checked={strictWhiteSpaceOnly} onChange={(e) => update({ ws: e.target.checked ? '1' : '' })} />
+                            {' '}Strict white space only (0 OT 26.12 + CT.gov + curated hits)
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={mouseNeuroPhenocopyOnly} onChange={(e) => update({ mpneuro: e.target.checked ? '1' : '' })} />
+                            {' '}Mouse KO neuro / microglia / myelin / lysosome phenocopy
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={excludeWtOverexpTox} onChange={(e) => update({ notgtox: e.target.checked ? '1' : '' })} />
+                            {' '}Exclude mouse WT overexpression toxicity
                         </label>
                         <label>
                             <input type="checkbox" checked={paralogOnly} onChange={(e) => update({ paralog: e.target.checked ? '1' : '' })} />
@@ -307,6 +399,32 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                         <li>Canonical Paralog Archetypes (HGNC tight family ≤ 20): {clin.paralogArchetypeHits}/{clin.paralogArchetypeTotal}</li>
                         <li>Non-causal Pathway/Paralog/Cofactor Therapies (missed by gene-only screens): {clin.nonCausalOrBypass}/{clin.mendelianTotal}</li>
                     </ul>
+                    {validation.competitionSummary && (
+                        <>
+                            <h3>Full-Scale Multi-Registry Competitive Landscape</h3>
+                            <p>
+                                Cross-referenced across Open Targets 26.12 ({num(Object.values(validation.competitionSummary.openTargets2612DrugTypes || {}).reduce((a, b) => a + b, 0))} molecules)
+                                {' '}and ClinicalTrials.gov v2 ({num(validation.competitionSummary.ctgovBiologics?.totalStudies)} interventional biologic/genetic trials):
+                            </p>
+                            <ul>
+                                {Object.entries(validation.competitionSummary.tiers || {}).map(([k, v]) => (
+                                    <li key={k}><strong>{COMPETITION_TIER_LABELS[k] || k}:</strong> {num(v)} strata</li>
+                                ))}
+                            </ul>
+                        </>
+                    )}
+                    {validation.crossSpeciesSummary && (
+                        <>
+                            <h3>Mammalian Phenotype Ontology (MGI/MPO), IMPC &amp; ZFIN Cross-Species Audit</h3>
+                            <ul>
+                                <li>Strata with unbiased Mouse Null KO data: {num(validation.crossSpeciesSummary.strataCoverage?.hasMouseKoData)}</li>
+                                <li>Strata with Mouse Hom-KO lethality: {num(validation.crossSpeciesSummary.strataCoverage?.koHomLethal)}</li>
+                                <li>Strata with Mouse KO neurodegeneration / microglia / myelin / lysosome: {num(validation.crossSpeciesSummary.strataCoverage?.mpNeurodegen)} / {num(validation.crossSpeciesSummary.strataCoverage?.mpMicrogliaGliosis)} / {num(validation.crossSpeciesSummary.strataCoverage?.mpMyelin)} / {num(validation.crossSpeciesSummary.strataCoverage?.mpLysosome)}</li>
+                                <li>Strata with Mouse WT Transgenic Overexpression Toxicity: {num(validation.crossSpeciesSummary.strataCoverage?.tgWtOverexpToxicity)}</li>
+                                <li>Strata with ZFIN zebrafish mutant phenotypes: {num(validation.crossSpeciesSummary.strataCoverage?.zfinPhenoPositive)}</li>
+                            </ul>
+                        </>
+                    )}
                     <p><strong>GWAS Governance:</strong> {manifest.gwasGovernance?.policy}</p>
                 </section>
             )}

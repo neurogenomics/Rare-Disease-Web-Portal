@@ -51,7 +51,7 @@ def verify_gwas_ledger(ledger: list[dict] | None) -> dict:
 
 
 def resolve_input_paths() -> dict[str, Path]:
-    """Resolve local read-only raw paths for all human-data inputs."""
+    """Resolve local read-only raw paths for all human-data, cross-species MPO, and competitive landscape inputs."""
     return {
         "uniprot_human_biologics.tsv.gz": BIOLOGICS_RAW / "uniprot_human_biologics.tsv.gz",
         "clingen_regions_GRCh38.tsv": BIOLOGICS_RAW / "clingen_regions_GRCh38.tsv",
@@ -66,6 +66,19 @@ def resolve_input_paths() -> dict[str, Path]:
         "MANE.GRCh38.v1.5.refseq_genomic.gff.gz": RAW / "MANE.GRCh38.v1.5.refseq_genomic.gff.gz",
         "mondo.obo": CACHE / "mondo.obo",
         "discovery.ndjson.gz": ROOT / "data/evidence/published/discovery.ndjson.gz",
+        # Cross-species Mammalian Phenotype Ontology (MGI/MPO), IMPC viability, and ZFIN zebrafish
+        "mpo/HMD_HumanPhenotype.rpt": BIOLOGICS_RAW / "mpo/HMD_HumanPhenotype.rpt",
+        "mpo/MGI_GenePheno.rpt": BIOLOGICS_RAW / "mpo/MGI_GenePheno.rpt",
+        "mpo/MGI_PhenotypicAllele.rpt": BIOLOGICS_RAW / "mpo/MGI_PhenotypicAllele.rpt",
+        "mpo/MGI_PhenoGenoMP.rpt": BIOLOGICS_RAW / "mpo/MGI_PhenoGenoMP.rpt",
+        "mpo/MPheno_OBO.ontology": BIOLOGICS_RAW / "mpo/MPheno_OBO.ontology",
+        "mpo/impc_viability.csv.gz": BIOLOGICS_RAW / "mpo/impc_viability.csv.gz",
+        "mpo/human_orthos.txt": BIOLOGICS_RAW / "mpo/human_orthos.txt",
+        "mpo/phenoGeneCleanData_fish.txt": BIOLOGICS_RAW / "mpo/phenoGeneCleanData_fish.txt",
+        # Full-scale multi-registry competitive intelligence (Open Targets 26.12 + ClinicalTrials.gov v2 + Europe PMC)
+        "comp/opentargets_26_12_pipeline.json.gz": BIOLOGICS_RAW / "comp/opentargets_26_12_pipeline.json.gz",
+        "comp/ctgov_all_biologics.json.gz": BIOLOGICS_RAW / "comp/ctgov_all_biologics.json.gz",
+        "comp/europepmc_neuro_microglia_preclinical.json": BIOLOGICS_RAW / "comp/europepmc_neuro_microglia_preclinical.json",
     }
 
 

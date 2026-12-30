@@ -24,6 +24,8 @@ FEATURE_KEYS = (
     "b5_homomer", "b5_heteromer", "b5_monomer", "b5_complexportal", "b5_log_len",
     "b5_secreted", "b5_membrane", "b5_lysosomal", "b5_ntm",
     "b5_channel", "b5_kinase", "b5_receptor", "b5_tf", "b5_enzyme", "b5_structural",
+    # Block 6: Unbiased mouse Null/KO zygosity & viability (MGI/IMPC; strictly excludes curated DN/GoF/Tg alleles)
+    "b6_ko_hom_lethal", "b6_ko_log_het", "b6_ko_het_hom_ratio", "b6_ko_healthy_het_sick_hom",
 )
 
 
@@ -60,12 +62,17 @@ def build_feature_vector(
     reg_hi3: dict,
     reg_ts3: dict,
     up: dict,
+    mpo: dict | None = None,
 ) -> list[float]:
-    """Construct the 60-feature zero-leakage M2 vector (strictly human genetics + UniProt biophysics)."""
+    """Construct the 64-feature zero-leakage M2 vector (60 human genetics/UniProt + 4 unbiased mouse Null/KO zygosity/viability)."""
     mis_z, lof_z = _flt(gn, "mis_z"), _flt(gn, "lof_z")
     asym = (mis_z - lof_z) if (not math.isnan(mis_z) and not math.isnan(lof_z)) else float("nan")
     phap, ptrip = _flt(co, "pHaplo"), _flt(co, "pTriplo")
     dos_diff = (ptrip - phap) if (not math.isnan(phap) and not math.isnan(ptrip)) else float("nan")
+    mv = mpo or {}
+    has_ko = bool(mv.get("hasMouseKoData"))
+    hom_n = mv.get("koHomPhenoCount", 0)
+    het_n = mv.get("koHetPhenoCount", 0)
 
     vals = dict(
         b1_mono_ad=float(mode in ("monoallelic_autosomal", "AD", "dosage")),
@@ -128,6 +135,10 @@ def build_feature_vector(
         b5_tf=_flt(up, "is_tf"),
         b5_enzyme=_flt(up, "is_enzyme"),
         b5_structural=_flt(up, "is_structural"),
+        b6_ko_hom_lethal=float(bool(mv.get("koHomLethal"))) if has_ko else float("nan"),
+        b6_ko_log_het=math.log1p(het_n) if has_ko else float("nan"),
+        b6_ko_het_hom_ratio=(het_n / (hom_n + 1.0)) if has_ko else float("nan"),
+        b6_ko_healthy_het_sick_hom=float(het_n == 0 and hom_n >= 5) if has_ko else float("nan"),
     )
     return [vals[k] for k in FEATURE_KEYS]
 

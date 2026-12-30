@@ -7,6 +7,15 @@ export const GATE_LABELS = {
     gate6RepeatExpansion: 'Repeat-expansion / STR guard',
 };
 
+export const COMPETITION_TIER_LABELS = {
+    unverified_white_space: 'White space (0 hits: OT 26.12 + CT.gov v2 + curated)',
+    occupied_disease_pathway_competitor: 'Disease-level pathway competitor only (other target)',
+    occupied_target_adjacent_indication: 'Target occupied in adjacent indication only',
+    occupied_clinical_small_mol_exact: 'Exact target–disease: small-molecule trials only',
+    occupied_clinical_biologic_exact: 'Occupied: active clinical biologic trial(s)',
+    occupied_approved_exact: 'Occupied: approved therapy exists',
+};
+
 export const DELIVERY_LABELS = {
     T1a_Secreted_Extracellular: 'T1a · Secreted extracellular (mAb / protein / depot)',
     T1b_Lysosomal_CrossCorrectable: 'T1b · Lysosomal (ERT / BBB-shuttle / HSC)',
@@ -28,6 +37,8 @@ export function parseIndexRows(rawRows) {
             id, gene, entity, disease, families, pLof, pGof, pDn,
             safetyRoute, deliveryTier, modalities, activeGates,
             unoccupiedOT, nVariants, cdsBp, paralogCount, exonIneligible, shard,
+            competitionTier, strictWhiteSpace, biologicWhiteSpace,
+            koHomLethal, mpNeuroMicroMyelinLys, tgWtOverexpToxicity, zfinPhenoCount,
         ] = row;
         if (!id || !gene || !entity || !shard) throw new Error('Malformed biologics index row');
         return {
@@ -49,6 +60,13 @@ export function parseIndexRows(rawRows) {
             paralogCount: Number(paralogCount) || 0,
             exonIneligible: Boolean(exonIneligible),
             shard,
+            competitionTier: competitionTier || (unoccupiedOT ? 'unverified_white_space' : 'occupied_approved_exact'),
+            strictWhiteSpace: strictWhiteSpace !== undefined ? Boolean(strictWhiteSpace) : Boolean(unoccupiedOT),
+            biologicWhiteSpace: biologicWhiteSpace !== undefined ? Boolean(biologicWhiteSpace) : Boolean(unoccupiedOT),
+            koHomLethal: Boolean(koHomLethal),
+            mpNeuroMicroMyelinLys: Boolean(mpNeuroMicroMyelinLys),
+            tgWtOverexpToxicity: Boolean(tgWtOverexpToxicity),
+            zfinPhenoCount: Number(zfinPhenoCount) || 0,
         };
     });
 }
@@ -59,7 +77,12 @@ export function filterBiologicsRows(rows, {
     gate = '',
     delivery = '',
     route = '',
+    competitionTier = '',
     unoccupiedOnly = false,
+    strictWhiteSpaceOnly = false,
+    biologicWhiteSpaceOnly = false,
+    mouseNeuroPhenocopyOnly = false,
+    excludeWtOverexpTox = false,
     paralogOnly = false,
 } = {}) {
     const query = q.trim().toUpperCase();
@@ -68,7 +91,12 @@ export function filterBiologicsRows(rows, {
         if (gate && !r.activeGates.includes(gate)) return false;
         if (delivery && r.deliveryTier !== delivery) return false;
         if (route && r.safetyRoute !== route) return false;
+        if (competitionTier && r.competitionTier !== competitionTier) return false;
         if (unoccupiedOnly && !r.unoccupiedOT) return false;
+        if (strictWhiteSpaceOnly && !r.strictWhiteSpace) return false;
+        if (biologicWhiteSpaceOnly && !r.biologicWhiteSpace) return false;
+        if (mouseNeuroPhenocopyOnly && !r.mpNeuroMicroMyelinLys) return false;
+        if (excludeWtOverexpTox && r.tgWtOverexpToxicity) return false;
         if (paralogOnly && r.paralogCount <= 0) return false;
         if (!query) return true;
         return (
@@ -84,16 +112,17 @@ export function filterBiologicsRows(rows, {
 export function summarizeByModality(rows, classes = []) {
     const counts = new Map();
     for (const c of classes) {
-        counts.set(c.id, { ...c, total: 0, unoccupied: 0 });
+        counts.set(c.id, { ...c, total: 0, unoccupied: 0, strictWhiteSpace: 0 });
     }
     for (const r of rows) {
         for (const mid of r.modalities) {
             if (!counts.has(mid)) {
-                counts.set(mid, { id: mid, label: mid, layer: 'other', direction: 'unknown', total: 0, unoccupied: 0 });
+                counts.set(mid, { id: mid, label: mid, layer: 'other', direction: 'unknown', total: 0, unoccupied: 0, strictWhiteSpace: 0 });
             }
             const entry = counts.get(mid);
             entry.total += 1;
             if (r.unoccupiedOT) entry.unoccupied += 1;
+            if (r.strictWhiteSpace) entry.strictWhiteSpace += 1;
         }
     }
     return [...counts.values()].sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
@@ -103,7 +132,9 @@ export function toBiologicsCsv(rows) {
     const header = [
         'gene', 'entity', 'disease', 'families', 'p_lof', 'p_gof', 'p_dn',
         'safety_route', 'delivery_tier', 'eligible_modalities', 'active_gates',
-        'unoccupied_opentargets', 'clinvar_variants', 'cds_bp', 'tight_paralogs',
+        'unoccupied_opentargets', 'competition_tier', 'strict_white_space', 'biologic_white_space',
+        'mouse_ko_hom_lethal', 'mouse_ko_neuro_micro_myelin_lys', 'mouse_wt_overexp_tox', 'zfin_pheno_count',
+        'clinvar_variants', 'cds_bp', 'tight_paralogs',
     ];
     const esc = (v) => {
         const s = String(v ?? '');
@@ -115,7 +146,11 @@ export function toBiologicsCsv(rows) {
             r.gene, r.entity, r.disease, r.families.join('|'),
             r.pLof.toFixed(3), r.pGof.toFixed(3), r.pDn.toFixed(3),
             r.safetyRoute, r.deliveryTier, r.modalities.join('|'), r.activeGates.join('|'),
-            r.unoccupiedOT ? 'true' : 'false', r.nVariants, r.cdsBp, r.paralogCount,
+            r.unoccupiedOT ? 'true' : 'false', r.competitionTier,
+            r.strictWhiteSpace ? 'true' : 'false', r.biologicWhiteSpace ? 'true' : 'false',
+            r.koHomLethal ? 'true' : 'false', r.mpNeuroMicroMyelinLys ? 'true' : 'false',
+            r.tgWtOverexpToxicity ? 'true' : 'false', r.zfinPhenoCount,
+            r.nVariants, r.cdsBp, r.paralogCount,
         ].map(esc).join(','));
     }
     return lines.join('\n') + '\n';

@@ -207,23 +207,70 @@ def build_six_claims(
     delivery_tier: str,
     topo: dict,
     unoccupied_ot: bool,
+    competition: dict | None = None,
+    cross_species: dict | None = None,
 ) -> dict:
     """Export 6 independent, non-collapsed claims (never multiplied or averaged into a composite score)."""
+    cs = cross_species or {}
+    comp = competition or {}
     mech_status = "unknown" if (conflict or multi_family or safety_route["abstain"]) else "supported"
+    tg_overexp = bool(cs.get("tgWtOverexpToxicity"))
     dir_status = (
         "unknown"
-        if (conflict or multi_family or gates["gate1UpperDosageCeiling"] or gates["gate2FragileWtReserve"] or gates["gate4DominantNegativeGuard"])
+        if (conflict or multi_family or gates["gate1UpperDosageCeiling"] or gates["gate2FragileWtReserve"] or gates["gate4DominantNegativeGuard"] or tg_overexp)
         else "supported"
     )
     fetal_risk = topo.get("fetalMaxPct", 0) >= 0.90 and topo.get("fetalExcess", 0) >= 0.15
     stage_status = "unknown"
     delivery_status = "supported" if delivery_tier.startswith(("T1a_", "T1b_", "T1c_Membrane_ECD_Systemic", "T2a_", "T2b_", "T3_")) else "unknown"
+
+    mech_extras = []
+    if cs.get("mpNeurodegen"):
+        mech_extras.append("MGI mouse KO neurodegeneration phenocopy")
+    if cs.get("mpMicrogliaGliosis"):
+        mech_extras.append("mouse KO microgliosis/gliosis")
+    if cs.get("koHetPhenoCount", 0) > 0:
+        mech_extras.append(f"mouse Het-KO+{cs['koHetPhenoCount']}")
+    if cs.get("zfinPhenoCount", 0) > 0:
+        mech_extras.append(f"ZFIN zebrafish ({cs['zfinPhenoCount']} terms)")
+
+    dir_notes = []
+    if dir_status == "unknown":
+        dir_notes.append("Safety gate active — confirm dosage window / WT reserve / stoichiometry")
+    else:
+        dir_notes.append("No human safety-gate contradiction observed")
+    if tg_overexp:
+        dir_notes.append(f"Mouse WT transgenic overexpression toxicity ({cs.get('tgWtOverexpPhenoCount', 0)} MP terms) — enforce upper dosage ceiling")
+    elif cs.get("koHomLethal"):
+        dir_notes.append("Mouse Hom-KO lethal — caution for irreversible permanent knockdown")
+
+    comp_tier = comp.get("tier")
+    if comp_tier == "occupied_approved_exact":
+        inc_note = "Occupied — approved therapy exists for this target/disease (OT 26.12 / curated)"
+    elif comp_tier == "occupied_clinical_biologic_exact":
+        mods = ", ".join(comp.get("activeBiologicModalities") or []) or "biologic"
+        inc_note = f"Occupied — active clinical biologic program(s) ({mods}) in CT.gov/OT 26.12"
+    elif comp_tier == "occupied_clinical_small_mol_exact":
+        inc_note = "Biologic white space within clinically validated target (active small-molecule trials only)"
+    elif comp_tier == "occupied_target_adjacent_indication":
+        inc_note = "Target has active/approved drugs in adjacent indication(s); exact indication unverified"
+    elif comp_tier == "occupied_disease_pathway_competitor":
+        inc_note = "Same disease has pathway/downstream competitors on other targets; direct target unverified"
+    elif comp_tier == "unverified_white_space":
+        inc_note = "Unverified white space — 0 hits across OT 26.12 (target+disease), CT.gov v2 biologics & curated approvals (verify preclinical/patents)"
+    else:
+        inc_note = "Unverified absence in Open Targets (check CT.gov/patents/preclinical)" if unoccupied_ot else "Active or approved disease-scoped Open Targets program present"
+
     return {
-        "mechanism": dict(status=mech_status, conflict=bool(conflict or multi_family), note=safety_route["label"]),
+        "mechanism": dict(
+            status=mech_status,
+            conflict=bool(conflict or multi_family),
+            note=safety_route["label"] + (f" ({'; '.join(mech_extras)})" if mech_extras else ""),
+        ),
         "direction_dosage": dict(
             status=dir_status,
             conflict=bool(conflict),
-            note="Safety gate active — confirm dosage window / WT reserve / stoichiometry" if dir_status == "unknown" else "No safety-gate contradiction observed",
+            note="; ".join(dir_notes),
         ),
         "stage_window": dict(
             status=stage_status,
@@ -239,6 +286,6 @@ def build_six_claims(
         "incremental_value": dict(
             status="unknown",
             conflict=False,
-            note="Unverified absence in Open Targets (check CT.gov/patents/preclinical)" if unoccupied_ot else "Active or approved disease-scoped Open Targets program present",
+            note=inc_note,
         ),
     }

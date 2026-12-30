@@ -5,8 +5,15 @@ import unittest
 from pathlib import Path
 
 from scripts.biologics.allelic_architecture import CANONICAL_REPEAT_GENES, decode_stop_codon
+from scripts.biologics.competition import (
+    GENERIC_DISEASE_TERMS,
+    _norm_disease_phrase,
+    assess_stratum_competition,
+    classify_ctgov_modality,
+)
 from scripts.biologics.inputs import verify_gwas_ledger
-from scripts.biologics.mechanism_model import route_mechanism_safety
+from scripts.biologics.mammalian_phenotype import _classify_zygosity, parse_mp_obo
+from scripts.biologics.mechanism_model import FEATURE_KEYS, build_feature_vector, route_mechanism_safety
 from scripts.biologics.modality_router import (
     BIOLOGIC_CLASS_IDS,
     build_six_claims,
@@ -156,6 +163,92 @@ class BiologicsEngineTests(unittest.TestCase):
         self.assertEqual(verify_gwas_ledger(None)["gwasInputsIngested"], 0)
         with self.assertRaises(ValueError):
             verify_gwas_ledger([{"studyId": "bad_incomplete"}])
+
+    def test_competition_modality_umbrella_and_tier_classification(self):
+        self.assertEqual(
+            classify_ctgov_modality({"briefTitle": "AAV9 gene therapy for CLN7", "interventions": []}),
+            "in_vivo_gene_therapy",
+        )
+        self.assertEqual(
+            classify_ctgov_modality({"briefTitle": "Autologous CD34+ HSC lentiviral gene therapy", "interventions": []}),
+            "ex_vivo_hsc_gene",
+        )
+        self.assertEqual(
+            classify_ctgov_modality({"briefTitle": "Phase 1/2 antisense oligonucleotide ION373", "interventions": []}),
+            "oligo_rna",
+        )
+        self.assertEqual(_norm_disease_phrase("Mucopolysaccharidosis Type IIIC"), "mucopolysaccharidosis type 3c")
+        self.assertIn("mucopolysaccharidosis", GENERIC_DISEASE_TERMS)
+
+        fake_comp = {
+            "otByTarget": {
+                "RPE65": [{"id": "C1", "name": "VORETIGENE", "type": "Gene", "stage": "APPROVAL", "active": True, "act": [], "diseases": ["MONDO:0008758"]}],
+                "ADJGENE": [{"id": "C2", "name": "DRUGX", "type": "Small molecule", "stage": "PHASE_2", "active": True, "act": [], "diseases": ["MONDO:9999999"]}],
+            },
+            "otByDisease": {
+                "MONDO:0000100": [{"id": "C3", "name": "BYPASS", "type": "Antibody", "stage": "PHASE_3", "active": True, "targets": ["OTHER"], "act": []}],
+            },
+            "curatedByGene": {},
+            "ctgovStudies": [
+                {
+                    "nctId": "NCT04737460", "title": "AAV9-MFSD8 for CLN7", "status": "RECRUITING",
+                    "active": True, "stopped": False, "phases": ["PHASE1"], "sponsor": "UTSW",
+                    "modality": "in_vivo_gene_therapy", "_search_text": "AAV9-MFSD8 CLN7", "_cond_norm": "cln7 disease",
+                }
+            ],
+            "ctgovByToken": {"MFSD8": [0]},
+            "ctgovByCond": {},
+            "ctgovByPhrase": {},
+            "mondoSynonyms": {},
+            "hgncNames": {},
+            "epmcPreclinical": {},
+        }
+        anc = lambda _: set()
+        self.assertEqual(assess_stratum_competition("RPE65", "MONDO:0008758", "LCA2", [], {}, anc, fake_comp)["tier"], "occupied_approved_exact")
+        self.assertEqual(assess_stratum_competition("MFSD8", "MONDO:0012000", "CLN7", [], {}, anc, fake_comp)["tier"], "occupied_clinical_biologic_exact")
+        self.assertEqual(assess_stratum_competition("ADJGENE", "MONDO:0000200", "RareX", [], {}, anc, fake_comp)["tier"], "occupied_target_adjacent_indication")
+        self.assertEqual(assess_stratum_competition("PATHGENE", "MONDO:0000100", "RareY", [], {}, anc, fake_comp)["tier"], "occupied_disease_pathway_competitor")
+        ws = assess_stratum_competition("CTSF", "MONDO:0014000", "CLN13", [], {}, anc, fake_comp)
+        self.assertEqual(ws["tier"], "unverified_white_space")
+        self.assertTrue(ws["strictWhiteSpace"])
+
+    def test_mpo_obo_propagation_zygosity_and_64_feature_vector(self):
+        self.assertEqual(_classify_zygosity("Rb1<tm1>/Rb1<tm1>"), "hom")
+        self.assertEqual(_classify_zygosity("Rb1<tm1>/Rb1<+>"), "het")
+        self.assertEqual(_classify_zygosity("Mecp2<tm1>/Y"), "hemi")
+        with tempfile.TemporaryDirectory() as tmp:
+            obo = Path(tmp) / "mp.obo"
+            obo.write_text(
+                "[Term]\nid: MP:0002229\nname: neurodegeneration\n\n"
+                "[Term]\nid: MP:0000876\nname: Purkinje cell degeneration\nis_a: MP:0002229 ! neurodegeneration\n"
+            )
+            names, anc = parse_mp_obo(obo)
+            self.assertEqual(names["MP:0000876"], "Purkinje cell degeneration")
+            self.assertIn("MP:0002229", anc("MP:0000876"))
+
+        vec = build_feature_vector(
+            "CSF1R", "MONDO:0009042", "monoallelic_autosomal",
+            {}, {}, {}, {}, {}, {}, {}, {},
+            {"hasMouseKoData": True, "koHomLethal": True, "koHomPhenoCount": 56, "koHetPhenoCount": 18},
+        )
+        self.assertEqual(len(vec), len(FEATURE_KEYS))
+        self.assertEqual(vec[-4], 1.0)
+        self.assertGreater(vec[-3], 2.5)
+        self.assertEqual(vec[-1], 0.0)
+
+        claims = build_six_claims(
+            conflict=False, multi_family=False,
+            safety_route={"abstain": False, "label": "High-confidence reduced function"},
+            gates={"gate1UpperDosageCeiling": False, "gate2FragileWtReserve": False, "gate4DominantNegativeGuard": False},
+            delivery_tier="T1b_Lysosomal_CrossCorrectable",
+            topo={"fetalMaxPct": 0.2, "fetalExcess": 0.0, "brainNeuralPct": 0.1, "heartCardioPct": 0.1},
+            unoccupied_ot=True,
+            competition={"tier": "unverified_white_space"},
+            cross_species={"tgWtOverexpToxicity": True, "tgWtOverexpPhenoCount": 25},
+        )
+        self.assertEqual(claims["direction_dosage"]["status"], "unknown")
+        self.assertIn("overexpression toxicity", claims["direction_dosage"]["note"].lower())
+        self.assertIn("unverified white space", claims["incremental_value"]["note"].lower())
 
 
 if __name__ == "__main__":

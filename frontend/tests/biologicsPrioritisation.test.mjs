@@ -14,29 +14,43 @@ const SAMPLE_RAW = [
         0.16, 0.54, 0.30, 'dn_safety_review', 'T1a_Secreted_Extracellular',
         ['extracellular_mab_antagonist_lytac', 'hepatic_galnac_sirna_lnp_ko'],
         ['gate4DominantNegativeGuard'], false, 140, 441, 0, false, 'shards/0.json',
+        'occupied_approved_exact', false, false, false, false, false, 0,
     ],
     [
-        'id2', 'RPE65', 'MONDO:0008758', 'Leber congenital amaurosis 2', ['loss of function'],
-        0.99, 0.005, 0.005, 'lof_high_conf', 'T3_Intracellular_Eye_Local',
-        ['single_aav_gene_addition', 'suppressor_trna_ptc_rescue'],
-        ['gate3IntactAlleleAbsent'], true, 210, 1602, 2, false, 'shards/0.json',
+        'id2', 'CTSF', 'MONDO:0014000', 'Neuronal ceroid lipofuscinosis 13', ['loss of function'],
+        0.99, 0.005, 0.005, 'lof_high_conf', 'T1b_Lysosomal_CrossCorrectable',
+        ['single_aav_gene_addition', 'lysosomal_ert_bbb_shuttle'],
+        ['gate3IntactAlleleAbsent'], true, 21, 1455, 2, false, 'shards/0.json',
+        'unverified_white_space', true, true, true, true, false, 0,
+    ],
+    [
+        'id3', 'MECP2', 'MONDO:0010726', 'Rett syndrome', ['loss of function'],
+        0.98, 0.01, 0.01, 'lof_high_conf', 'T4a_Intracellular_CNS_HighBarrier',
+        ['splice_correcting_aso'],
+        ['gate1UpperDosageCeiling'], false, 300, 1461, 0, false, 'shards/0.json',
+        'occupied_clinical_biologic_exact', false, false, true, false, true, 41,
     ],
 ];
 
 test('parseIndexRows parses valid rows and rejects malformed records', () => {
     const rows = parseIndexRows(SAMPLE_RAW);
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 3);
     assert.equal(rows[0].gene, 'TTR');
-    assert.equal(rows[1].unoccupiedOT, true);
+    assert.equal(rows[1].strictWhiteSpace, true);
+    assert.equal(rows[2].tgWtOverexpToxicity, true);
+    assert.equal(rows[2].zfinPhenoCount, 41);
     assert.throws(() => parseIndexRows([['', '', '', '']]));
 });
 
-test('filterBiologicsRows scopes by modality, gate, delivery, unoccupied, and paralogs', () => {
+test('filterBiologicsRows scopes by modality, gate, competition tier, white space, and MPO flags', () => {
     const rows = parseIndexRows(SAMPLE_RAW);
     assert.equal(filterBiologicsRows(rows, { modality: 'hepatic_galnac_sirna_lnp_ko' }).length, 1);
-    assert.equal(filterBiologicsRows(rows, { gate: 'gate3IntactAlleleAbsent' })[0].gene, 'RPE65');
-    assert.equal(filterBiologicsRows(rows, { unoccupiedOnly: true }).length, 1);
-    assert.equal(filterBiologicsRows(rows, { paralogOnly: true })[0].gene, 'RPE65');
+    assert.equal(filterBiologicsRows(rows, { gate: 'gate3IntactAlleleAbsent' })[0].gene, 'CTSF');
+    assert.equal(filterBiologicsRows(rows, { strictWhiteSpaceOnly: true }).length, 1);
+    assert.equal(filterBiologicsRows(rows, { competitionTier: 'occupied_approved_exact' })[0].gene, 'TTR');
+    assert.equal(filterBiologicsRows(rows, { mouseNeuroPhenocopyOnly: true })[0].gene, 'CTSF');
+    assert.equal(filterBiologicsRows(rows, { excludeWtOverexpTox: true }).length, 2);
+    assert.equal(filterBiologicsRows(rows, { paralogOnly: true })[0].gene, 'CTSF');
     assert.equal(filterBiologicsRows(rows, { q: 'amyloidosis' })[0].gene, 'TTR');
 });
 
@@ -47,9 +61,9 @@ test('summarizeByModality and toBiologicsCsv preserve counts and scoped columns'
     ]);
     const aav = summary.find((x) => x.id === 'single_aav_gene_addition');
     assert.equal(aav.total, 1);
-    assert.equal(aav.unoccupied, 1);
+    assert.equal(aav.strictWhiteSpace, 1);
 
     const csv = toBiologicsCsv(rows);
-    assert.match(csv, /^gene,entity,disease,families,p_lof,p_gof,p_dn,/);
-    assert.match(csv, /RPE65,MONDO:0008758/);
+    assert.match(csv, /competition_tier,strict_white_space,biologic_white_space,mouse_ko_hom_lethal/);
+    assert.match(csv, /CTSF,MONDO:0014000/);
 });

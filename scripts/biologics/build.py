@@ -18,7 +18,9 @@ from scripts.biologics.allelic_architecture import (
     load_uniprot_biologics,
     parse_mondo_isa,
 )
-from scripts.biologics.inputs import OUT, resolve_input_paths, verify_gwas_ledger, verify_inputs
+from scripts.biologics.competition import assess_stratum_competition, load_competition_landscape
+from scripts.biologics.inputs import BIOLOGICS_RAW, OUT, resolve_input_paths, verify_gwas_ledger, verify_inputs
+from scripts.biologics.mammalian_phenotype import load_cross_species_evidence
 from scripts.biologics.mechanism_model import (
     build_feature_vector,
     fit_and_evaluate_oof,
@@ -103,6 +105,14 @@ def build(check_lock: bool = True) -> dict:
     uniprot = load_uniprot_biologics(paths["uniprot_human_biologics.tsv.gz"], mane)
     paralogs = load_hgnc_paralogs(paths["hgnc_complete_set.txt"])
     topo = load_three_atlas_topology(paths["discovery.ndjson.gz"])
+    mpo = load_cross_species_evidence(BIOLOGICS_RAW / "mpo")
+    comp = load_competition_landscape(
+        paths["comp/opentargets_26_12_pipeline.json.gz"],
+        paths["comp/ctgov_all_biologics.json.gz"],
+        epmc_path=paths["comp/europepmc_neuro_microglia_preclinical.json"],
+        mondo_obo_path=paths["mondo.obo"],
+        hgnc_path=paths["hgnc_complete_set.txt"],
+    )
 
     with gzip.open(paths["normalized_features.json.gz"], "rt") as f:
         nf_genes = json.load(f)["genes"]
@@ -118,9 +128,10 @@ def build(check_lock: bool = True) -> dict:
     for (g, ent), feat in pair_cv.items():
         pair_by_gene[g].append((ent, feat))
 
-    # Zero-leakage 5-fold Gene-Grouped CV on withheld G2P assertions
+    # Zero-leakage 5-fold Gene-Grouped CV on withheld G2P assertions (human-only vs +unbiased KO MPO ablation)
     withheld = list(csv.DictReader((STORE / "audit/g2p-withheld.csv").open()))
     w_feats = []
+    w_feats_human_only = []
     match_tiers = Counter()
     for w in withheld:
         g, ent = w["gene"], w["entity"]
@@ -129,11 +140,38 @@ def build(check_lock: bool = True) -> dict:
         w_feats.append(build_feature_vector(
             g, ent, w["mode"], pf, gene_cv.get(g, {}),
             gnomad.get(g, {}), collins.get(g, {}), gene_dose.get(g, {}),
-            reg_hi3, reg_ts3, uniprot.get(g, {}),
+            reg_hi3, reg_ts3, uniprot.get(g, {}), mpo.get(g, {}),
         ))
+        w_feats_human_only.append(w_feats[-1][:-4])
 
     cv_metrics, oof_map, full_predictor = fit_and_evaluate_oof(withheld, w_feats)
+    cv_human_only, _, _ = fit_and_evaluate_oof(withheld, w_feats_human_only)
+    mpo_ablation = {
+        sub: {
+            cls: dict(
+                aurocDelta=round(cv_metrics[sub][cls]["auroc"] - cv_human_only[sub][cls]["auroc"], 4),
+                auprcDelta=round(cv_metrics[sub][cls]["auprc"] - cv_human_only[sub][cls]["auprc"], 4),
+                eceDelta=round(cv_metrics[sub][cls]["ece"] - cv_human_only[sub][cls]["ece"], 4),
+            )
+            for cls in cv_metrics[sub]
+        }
+        for sub in ("all", "monoallelicAD", "evidenceOnly")
+    }
     clinical_validation = evaluate_72_mendelian_therapies(uniprot, gnomad, collins, topo, paralogs)
+
+    # Biological AD mechanism separation in unbiased mouse Null/KO + WT Tg overexpression
+    mpo_ad_mech_rates = {}
+    for cls in ("loss of function", "gain of function", "dominant negative"):
+        gs = {w["gene"] for w in withheld if w["mode"] == "monoallelic_autosomal" and w["effect"] == cls}
+        with_ko = [g for g in gs if mpo.get(g, {}).get("hasMouseKoData")]
+        mpo_ad_mech_rates[cls] = dict(
+            genes=len(gs),
+            withMouseKo=len(with_ko),
+            hetKoPositiveRate=round(sum(1 for g in with_ko if mpo[g]["koHetPhenoCount"] > 0) / max(1, len(with_ko)), 4),
+            homKoLethalRate=round(sum(1 for g in with_ko if mpo[g]["koHomLethal"]) / max(1, len(with_ko)), 4),
+            healthyHetSickHomRate=round(sum(1 for g in with_ko if mpo[g]["koHetPhenoCount"] == 0 and mpo[g]["koHomPhenoCount"] >= 5) / max(1, len(with_ko)), 4),
+            wtTgToxicityRate=round(sum(1 for g in gs if mpo.get(g, {}).get("tgWtOverexpToxicity")) / max(1, len(gs)), 4),
+        )
 
     # Collect non-singleton M1 mechanism pairs
     prog_pairs: dict[tuple[str, str], dict] = defaultdict(
@@ -163,9 +201,13 @@ def build(check_lock: bool = True) -> dict:
     by_gene_records: dict[str, list[dict]] = defaultdict(list)
     modality_counts = Counter()
     modality_unoccupied = Counter()
+    modality_strict_white_space = Counter()
     delivery_counts = Counter()
     voi_counts = Counter()
     safety_gate_counts = Counter()
+    comp_tier_counts = Counter()
+    comp_active_biologic_mods = Counter()
+    mpo_coverage_counts = Counter()
     ent_names = build_entity_names(ds)
 
     # Pre-score all non-G2P pairs in a single vectorized batch (100x faster than per-row predict_proba)
@@ -183,7 +225,7 @@ def build(check_lock: bool = True) -> dict:
         unseen_vecs.append(build_feature_vector(
             g, ent, mode_for_model, pf, gene_cv.get(g, {}),
             gnomad.get(g, {}), collins.get(g, {}), gene_dose.get(g, {}),
-            reg_hi3, reg_ts3, uniprot.get(g, {}),
+            reg_hi3, reg_ts3, uniprot.get(g, {}), mpo.get(g, {}),
         ))
     unseen_probs = dict(zip(unseen_keys, full_predictor.predict_batch(unseen_vecs)))
 
@@ -255,11 +297,41 @@ def build(check_lock: bool = True) -> dict:
             is_mono=is_mono, is_bi_or_xl=(is_bi or is_xl), cds_bp=cds_bp,
             gates=gates, up=up, cv=cv_active, rna=rna, topo=tp, paralogs=g_paralogs,
         )
+        cs = mpo.get(g, {})
+        if cs.get("tgWtOverexpToxicity") and has_lof and not gates["gate1UpperDosageCeiling"]:
+            guarded_notes = list(guarded_notes) + [
+                f"Mouse WT transgenic overexpression toxicity ({cs.get('tgWtOverexpPhenoCount', 0)} MP terms) — verify upper dosage ceiling before uncalibrated AAV/CRISPRa"
+            ]
+        comp_rec = assess_stratum_competition(g, ent, p["name"] or ent, p["diagnoses"], ds, ancestors, comp)
         delivery_tier = classify_delivery_tier(up, tp)
         claims = build_six_claims(
             conflict=p["conflict"], multi_family=multi_family, safety_route=safety_route,
             gates=gates, delivery_tier=delivery_tier, topo=tp, unoccupied_ot=unoccupied_ot,
+            competition=comp_rec, cross_species=cs,
         )
+
+        # Competition & MPO aggregate counts
+        comp_tier_counts[comp_rec["tier"]] += 1
+        for cm in comp_rec["activeBiologicModalities"]:
+            comp_active_biologic_mods[cm] += 1
+        if cs.get("hasMouseKoData"):
+            mpo_coverage_counts["hasMouseKoData"] += 1
+        if cs.get("koHomLethal"):
+            mpo_coverage_counts["koHomLethal"] += 1
+        if cs.get("koHetPhenoCount", 0) > 0:
+            mpo_coverage_counts["koHetPhenoPositive"] += 1
+        if cs.get("mpNeurodegen"):
+            mpo_coverage_counts["mpNeurodegen"] += 1
+        if cs.get("mpMicrogliaGliosis"):
+            mpo_coverage_counts["mpMicrogliaGliosis"] += 1
+        if cs.get("mpMyelin"):
+            mpo_coverage_counts["mpMyelin"] += 1
+        if cs.get("mpLysosome"):
+            mpo_coverage_counts["mpLysosome"] += 1
+        if cs.get("tgWtOverexpToxicity"):
+            mpo_coverage_counts["tgWtOverexpToxicity"] += 1
+        if cs.get("zfinPhenoCount", 0) > 0:
+            mpo_coverage_counts["zfinPhenoPositive"] += 1
 
         # VOI counters
         if p["conflict"] or multi_family:
@@ -268,20 +340,24 @@ def build(check_lock: bool = True) -> dict:
             voi_counts["dominantNegativeStoichiometry"] += 1
         if gates["gate1UpperDosageCeiling"] and has_lof:
             voi_counts["upperDosageCeilingAlert"] += 1
+        if cs.get("tgWtOverexpToxicity") and has_lof:
+            voi_counts["mouseWtOverexpressionToxicityAlert"] += 1
         if gates["gate2FragileWtReserve"] and (has_gof or has_dn or has_ts):
             voi_counts["fragileWtReserveForKnockdown"] += 1
         if has_lof and cds_bp > 4000:
             voi_counts["largeCdsOver4kb"] += 1
         if tp.get("brainNeuralPct", 0) >= 0.90 and tp.get("heartCardioPct", 0) >= 0.90:
             voi_counts["dualBrainHeartOffTarget"] += 1
-        if not unoccupied_ot:
-            voi_counts["existingOpenTargetsProgram"] += 1
+        if not comp_rec["strictWhiteSpace"]:
+            voi_counts["existingMultiRegistryProgram"] += 1
 
         delivery_counts[delivery_tier] += 1
         for mid in eligible_mods:
             modality_counts[mid] += 1
             if unoccupied_ot:
                 modality_unoccupied[mid] += 1
+            if comp_rec["strictWhiteSpace"]:
+                modality_strict_white_space[mid] += 1
 
         rec_id = hashlib.sha256(encode([g, ent])).hexdigest()[:16]
         by_gene_records[g].append(dict(
@@ -318,6 +394,8 @@ def build(check_lock: bool = True) -> dict:
             ),
             paralogs=g_paralogs[:8],
             unoccupiedOpenTargets=unoccupied_ot,
+            competition=comp_rec,
+            crossSpecies=cs,
             claims=claims,
         ))
 
@@ -340,6 +418,8 @@ def build(check_lock: bool = True) -> dict:
             bucket = {}
         bucket[g] = by_gene_records[g]
         for r in by_gene_records[g]:
+            cs = r["crossSpecies"]
+            cr = r["competition"]
             index_rows.append([
                 r["id"], r["gene"], r["entity"], r["disease"],
                 r["families"], r["posteriors"]["lof"], r["posteriors"]["gof"], r["posteriors"]["dn"],
@@ -347,6 +427,11 @@ def build(check_lock: bool = True) -> dict:
                 [k for k, v in r["gates"].items() if v],
                 r["unoccupiedOpenTargets"], r["allelic"]["nTotal"], r["allelic"]["cdsBp"],
                 len(r["paralogs"]), r["allelic"]["exonIneligibleForStopSeries"], shard_name,
+                cr["tier"], cr["strictWhiteSpace"], cr["biologicWhiteSpace"],
+                bool(cs.get("koHomLethal")),
+                bool(cs.get("mpNeurodegen") or cs.get("mpMicrogliaGliosis") or cs.get("mpMyelin") or cs.get("mpLysosome")),
+                bool(cs.get("tgWtOverexpToxicity")),
+                int(cs.get("zfinPhenoCount", 0)),
             ])
         if i % 40 == 39 or i + 1 == len(sorted_genes):
             shard_hashes[shard_name] = save(folder, shard_name, bucket)
@@ -382,11 +467,25 @@ def build(check_lock: bool = True) -> dict:
         gwasGovernance=gwas_status,
         mondoWithheldMatchTiers=dict(match_tiers),
         oofMechanismCV=cv_metrics,
+        oofMpoAblationDelta=mpo_ablation,
         clinicalValidation72Mendelian=clinical_validation,
+        competitionSummary=dict(
+            tiers=dict(comp_tier_counts),
+            strictWhiteSpaceCount=int(comp_tier_counts.get("unverified_white_space", 0)),
+            activeBiologicModalitiesInMendelian=dict(comp_active_biologic_mods.most_common()),
+            openTargets2612DrugTypes=comp["otDrugTypeCounts"],
+            openTargets2612ReportSources=comp["otReportSources"],
+            ctgovBiologics=comp["ctgovSummary"],
+        ),
+        crossSpeciesSummary=dict(
+            strataCoverage=dict(mpo_coverage_counts),
+            adMechanismMouseKoRates=mpo_ad_mech_rates,
+        ),
         voiBottlenecks=dict(voi_counts),
         deliveryTiers=dict(delivery_counts),
         modalityCounts=dict(modality_counts),
         modalityUnoccupiedCounts=dict(modality_unoccupied),
+        modalityStrictWhiteSpaceCounts=dict(modality_strict_white_space),
         safetyGateTriggers=dict(safety_gate_counts),
     )
 
@@ -397,7 +496,7 @@ def build(check_lock: bool = True) -> dict:
     }
 
     manifest = dict(
-        schemaVersion="1.0.0",
+        schemaVersion="1.1.0",
         version=version,
         mechanismsBaseline=mech_manifest["version"],
         inputs=input_hashes,
@@ -410,6 +509,8 @@ def build(check_lock: bool = True) -> dict:
             ptcCodonSnvs=tot_ptc,
             clingenRegionTs3Genes=len(reg_ts3),
             repeatGuardGenes=len(repeat_genes),
+            strictWhiteSpaceStrata=int(comp_tier_counts.get("unverified_white_space", 0)),
+            strataWithMouseKoData=int(mpo_coverage_counts.get("hasMouseKoData", 0)),
         ),
         hashes=hashes,
         shards=shard_hashes,

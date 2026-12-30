@@ -53,11 +53,12 @@ def verify_release(site: Path = OUT) -> dict:
     cv = val["oofMechanismCV"]
     assert cv["all"]["loss of function"]["auroc"] >= 0.94
     assert cv["all"]["gain of function"]["auroc"] >= 0.93
+    assert cv["all"]["gain of function"]["auprc"] >= 0.635
     assert cv["all"]["dominant negative"]["auroc"] >= 0.91
     assert cv["monoallelicAD"]["dominant negative"]["auprc"] >= 0.45
     assert cv["all"]["dominant negative"]["ece"] <= 0.025
-    assert cv["dnSafetyGateAt015"]["dnRecall"] >= 65
-    assert cv["dnSafetyGateAt015"]["catchesM1WrongDN"] >= 20
+    assert cv["dnSafetyGateAt015"]["dnRecall"] >= 70
+    assert cv["dnSafetyGateAt015"]["catchesM1WrongDN"] >= 25
 
     clin = val["clinicalValidation72Mendelian"]
     assert clin["mabSecretedOrEcd"] == clin["mabTotal"] and clin["mabTotal"] >= 4
@@ -65,6 +66,13 @@ def verify_release(site: Path = OUT) -> dict:
     assert clin["hscHemOrMicro90Pct"] == clin["hscTotal"] and clin["hscTotal"] >= 8
     assert clin["kdAsoSiRnaWtReserveOk"] == clin["kdAsoSiRnaTotal"] and clin["kdAsoSiRnaTotal"] >= 12
     assert clin["paralogArchetypeHits"] == clin["paralogArchetypeTotal"]
+
+    # 4b. Verify full-scale competitive intelligence & MPO cross-species coverage
+    comp_sum = val["competitionSummary"]
+    cs_sum = val["crossSpeciesSummary"]
+    assert comp_sum["ctgovBiologics"]["totalStudies"] >= 15_000
+    assert comp_sum["strictWhiteSpaceCount"] < len(seen_ids) * 0.85
+    assert cs_sum["strataCoverage"]["hasMouseKoData"] >= int(len(seen_ids) * 0.90)
 
     # 5. Verify key adversarial controls in the real genome-wide release!
     # CHD2 upper-tail dosage ceiling blocks uncalibrated single-AAV
@@ -77,14 +85,29 @@ def verify_release(site: Path = OUT) -> dict:
     assert htt and all(r["gates"]["gate6RepeatExpansion"] for r in htt)
     assert all("single_aav_gene_addition" not in r["eligibleModalities"] for r in htt)
 
-    # RPE65 biallelic LoF retains single-AAV and contradicts endogenous RNA TANGO
+    # RPE65 biallelic LoF retains single-AAV, contradicts endogenous RNA TANGO, and is marked occupied
     rpe = [r for (g, _), r in by_gene_entity.items() if g == "RPE65"]
     assert rpe and any("single_aav_gene_addition" in r["eligibleModalities"] for r in rpe)
     assert all("tango_nmd_diversion_aso" not in r["eligibleModalities"] for r in rpe)
+    assert any(not r["competition"]["strictWhiteSpace"] for r in rpe)
 
-    # TTR secreted hepatic GoF/toxic allows hepatic GalNAc-siRNA and extracellular mAb
+    # TTR secreted hepatic GoF/toxic allows hepatic GalNAc-siRNA and is marked occupied
     ttr = [r for (g, _), r in by_gene_entity.items() if g == "TTR"]
     assert ttr and any("hepatic_galnac_sirna_lnp_ko" in r["eligibleModalities"] for r in ttr)
+    assert any(not r["competition"]["strictWhiteSpace"] for r in ttr)
+
+    # Competition controls: GRN, MFSD8, CLN3, ADA2 must be marked occupied (biologic clinical); CTSF & SLC17A5 white space
+    for occ_g in ("GRN", "MFSD8", "CLN3", "ADA2"):
+        recs = [r for (g, _), r in by_gene_entity.items() if g == occ_g]
+        assert recs and any(not r["competition"]["biologicWhiteSpace"] for r in recs), f"Expected {occ_g} occupied"
+    for ws_g in ("CTSF", "SLC17A5"):
+        recs = [r for (g, _), r in by_gene_entity.items() if g == ws_g]
+        assert recs and all(r["competition"]["strictWhiteSpace"] for r in recs), f"Expected {ws_g} strict white space"
+
+    # Mouse WT transgenic overexpression toxicity controls (MPO/MGI): MECP2, SNCA, PLP1, PMP22, APP, MAPT, SOD1, FUS
+    for tg_g in ("MECP2", "SNCA", "PLP1", "PMP22", "APP", "MAPT", "SOD1", "FUS"):
+        recs = [r for (g, _), r in by_gene_entity.items() if g == tg_g]
+        assert recs and all(r["crossSpecies"].get("tgWtOverexpToxicity") for r in recs), f"Expected {tg_g} WT Tg tox"
 
     # Exact FASTA stop-codon coverage sanity
     assert codons["totalVerifiedNonsenseSnvs"] >= 60_000
@@ -95,8 +118,12 @@ def verify_release(site: Path = OUT) -> dict:
         strataVerified=len(seen_ids),
         genesVerified=m["counts"]["genes"],
         ptcVerified=codons["totalVerifiedNonsenseSnvs"],
+        strictWhiteSpaceStrata=comp_sum["strictWhiteSpaceCount"],
+        strataWithMouseKoData=cs_sum["strataCoverage"]["hasMouseKoData"],
         dnAuroc=cv["all"]["dominant negative"]["auroc"],
+        gofAuprc=cv["all"]["gain of function"]["auprc"],
         adDnAuprc=cv["monoallelicAD"]["dominant negative"]["auprc"],
+        mpoAblation=val.get("oofMpoAblationDelta"),
         clinicalAlignment=clin,
     )
     print("Biologics audit PASSED:", json.dumps(summary, indent=2))
