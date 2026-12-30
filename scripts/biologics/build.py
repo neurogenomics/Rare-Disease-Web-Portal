@@ -1,0 +1,426 @@
+"""Build versioned, checksummed local biologics prioritisation release (strictly gitignored)."""
+from __future__ import annotations
+
+import csv
+import gzip
+import hashlib
+import json
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from scripts.biologics.allelic_architecture import (
+    extract_full_clinvar_architecture,
+    load_clingen_dosage,
+    load_collins,
+    load_gnomad,
+    load_hgnc_paralogs,
+    load_three_atlas_topology,
+    load_uniprot_biologics,
+    parse_mondo_isa,
+)
+from scripts.biologics.inputs import OUT, resolve_input_paths, verify_gwas_ledger, verify_inputs
+from scripts.biologics.mechanism_model import (
+    build_feature_vector,
+    fit_and_evaluate_oof,
+    resolve_pair_clinvar,
+    route_mechanism_safety,
+)
+from scripts.biologics.modality_router import (
+    BIOLOGIC_CLASSES,
+    build_six_claims,
+    classify_delivery_tier,
+    evaluate_safety_gates,
+    route_biologic_modalities,
+)
+from scripts.mechanism_alleles import STORE, exons, genes
+from scripts.mechanism_classes import OUT as MECH_OUT, build_entity_names, census, is_structural_duplication_entity
+from scripts.priority.build import encode, save
+from scripts.priority.sources import ROOT, digest
+
+
+def evaluate_72_mendelian_therapies(up: dict, gn: dict, co: dict, topo: dict, paralogs: dict) -> dict:
+    """Validate biologic-class molecular topology & knockdown WT-reserve gates on curatedEvidence.json."""
+    cur = json.loads((ROOT / "frontend/src/data/evidence/curatedEvidence.json").read_text())["assessments"]
+    counts = Counter()
+    for a in cur:
+        dg = a.get("diseaseGenes") or []
+        tt = a.get("therapeuticTargets") or []
+        m = a["modality"].lower()
+        if any(k in m for k in ("car-t", "car t", "tcr-t", "oncolytic", "dendritic", "thymus", "athymia", "vaccine", "nivolumab")):
+            continue
+        if not dg:
+            continue
+        counts["mendelianTotal"] += 1
+        if not tt or not (set(dg) == set(tt)):
+            counts["nonCausalOrBypass"] += 1
+        t0 = (tt or dg)[0]
+        u = up.get(t0, {})
+        tp = topo.get(t0, {})
+        if any(k in m for k in ("monoclonal antibody", "bispecific", "antibody", "cnp prodrug", "agonism")):
+            counts["mabTotal"] += 1
+            if u.get("is_secreted") or (u.get("is_plasma_membrane") and u.get("has_ecd")):
+                counts["mabSecretedOrEcd"] += 1
+        if any(k in m for k in ("enzyme replacement", "alkaline phosphatase replacement", "gaa replacement", "alpha-galactosidase", "acid sphingomyelinase")):
+            counts["ertTotal"] += 1
+            if u.get("is_lysosomal") or u.get("is_secreted") or (u.get("is_plasma_membrane") and u.get("has_ecd")):
+                counts["ertLysosomalOrSecreted"] += 1
+        if any(k in m for k in ("lentiviral", "retroviral", "hsc", "hematopoietic")):
+            counts["hscTotal"] += 1
+            if tp.get("hematopoieticPct", 0) >= 0.90 or tp.get("brainMicrogliaPct", 0) >= 0.90:
+                counts["hscHemOrMicro90Pct"] += 1
+        if any(k in m for k in ("sirna", "rnase-h", "knockdown", "antisense")) and not any(k in m for k in ("splice", "exon")):
+            counts["kdAsoSiRnaTotal"] += 1
+            lo = gn.get(t0, {}).get("loeuf")
+            ph = co.get(t0, {}).get("pHaplo")
+            if (lo is not None and lo >= 0.44) and (ph is not None and ph < 0.86):
+                counts["kdAsoSiRnaWtReserveOk"] += 1
+
+    archetypes = [("SMN1", "SMN2"), ("DMD", "UTRN"), ("ABCD1", "ABCD2"), ("HBB", "HBG1"), ("HBB", "HBG2"),
+                  ("SCN1A", "SCN2A"), ("SYNGAP1", "DAB2IP"), ("GBA1", "GBA2"), ("ATP7A", "ATP7B")]
+    paralog_hits = sum(any(p["gene"] == tgt for p in paralogs.get(src, ())) for src, tgt in archetypes)
+    counts["paralogArchetypeTotal"] = len(archetypes)
+    counts["paralogArchetypeHits"] = paralog_hits
+    return dict(counts)
+
+
+def build(check_lock: bool = True) -> dict:
+    input_hashes = verify_inputs(check_lock=check_lock)
+    gwas_status = verify_gwas_ledger(None)
+    paths = resolve_input_paths()
+    _, ds = census()
+    mech_manifest = json.loads((MECH_OUT / "manifest.json").read_text())
+
+    mane = genes()
+    blocks = exons()
+    _, ancestors = parse_mondo_isa(paths["mondo.obo"])
+    gnomad = load_gnomad(paths["gnomad.v4.1.constraint_metrics.tsv"])
+    collins = load_collins(paths["Collins_rCNV_2022.dosage_sensitivity_scores.tsv.gz"])
+    gene_dose, reg_hi3, reg_ts3 = load_clingen_dosage(
+        paths["clingen-dosage-GRCh38.tsv"],
+        paths["clingen_regions_GRCh38.tsv"],
+        paths["MANE.GRCh38.v1.5.refseq_genomic.gff.gz"],
+    )
+    uniprot = load_uniprot_biologics(paths["uniprot_human_biologics.tsv.gz"], mane)
+    paralogs = load_hgnc_paralogs(paths["hgnc_complete_set.txt"])
+    topo = load_three_atlas_topology(paths["discovery.ndjson.gz"])
+
+    with gzip.open(paths["normalized_features.json.gz"], "rt") as f:
+        nf_genes = json.load(f)["genes"]
+
+    gene_cv, pair_cv, gene_aa_len, global_ptc, repeat_genes = extract_full_clinvar_architecture(
+        paths["variant_summary.txt.gz"],
+        paths["MANE.GRCh38.v1.5.refseq_genomic.gff.gz"],
+        paths["MANE.GRCh38.v1.5.refseq_rna.fna.gz"],
+        ds, mane, nf_genes, blocks,
+    )
+
+    pair_by_gene: dict[str, list] = defaultdict(list)
+    for (g, ent), feat in pair_cv.items():
+        pair_by_gene[g].append((ent, feat))
+
+    # Zero-leakage 5-fold Gene-Grouped CV on withheld G2P assertions
+    withheld = list(csv.DictReader((STORE / "audit/g2p-withheld.csv").open()))
+    w_feats = []
+    match_tiers = Counter()
+    for w in withheld:
+        g, ent = w["gene"], w["entity"]
+        pf, tier = resolve_pair_clinvar(g, ent, pair_cv, pair_by_gene, ancestors)
+        match_tiers[tier] += 1
+        w_feats.append(build_feature_vector(
+            g, ent, w["mode"], pf, gene_cv.get(g, {}),
+            gnomad.get(g, {}), collins.get(g, {}), gene_dose.get(g, {}),
+            reg_hi3, reg_ts3, uniprot.get(g, {}),
+        ))
+
+    cv_metrics, oof_map, full_predictor = fit_and_evaluate_oof(withheld, w_feats)
+    clinical_validation = evaluate_72_mendelian_therapies(uniprot, gnomad, collins, topo, paralogs)
+
+    # Collect non-singleton M1 mechanism pairs
+    prog_pairs: dict[tuple[str, str], dict] = defaultdict(
+        lambda: dict(families=set(), modes=set(), tiers=set(), conflict=False, name="", diagnoses=set())
+    )
+    for shard in sorted(mech_manifest["shards"]):
+        for g, grp in json.loads((MECH_OUT / mech_manifest["version"] / shard).read_text()).items():
+            for r in grp["rows"]:
+                if r["tier"] == "singleton":
+                    continue
+                p = prog_pairs[(g, r["entity"])]
+                if r["conflict"]:
+                    p["conflict"] = True
+                else:
+                    p["families"].add(r["effect"])
+                p["modes"].add(r["mode"])
+                p["tiers"].add(r["tier"])
+                p["diagnoses"].update(r["diagnoses"])
+                if not p["name"]:
+                    for d_id in r["diagnoses"]:
+                        if d_id in ds:
+                            nm = next((x for x in ds[d_id]["names"].values() if x), "")
+                            if nm:
+                                p["name"] = nm
+                                break
+
+    by_gene_records: dict[str, list[dict]] = defaultdict(list)
+    modality_counts = Counter()
+    modality_unoccupied = Counter()
+    delivery_counts = Counter()
+    voi_counts = Counter()
+    safety_gate_counts = Counter()
+    ent_names = build_entity_names(ds)
+
+    # Pre-score all non-G2P pairs in a single vectorized batch (100x faster than per-row predict_proba)
+    unseen_keys = []
+    unseen_vecs = []
+    for (g, ent), p in sorted(prog_pairs.items()):
+        if (g, ent) in oof_map["byPair"] or g in oof_map["byGene"]:
+            continue
+        pf, _ = resolve_pair_clinvar(g, ent, pair_cv, pair_by_gene, ancestors)
+        is_mono = bool(p["modes"] & {"monoallelic_autosomal", "dosage"})
+        is_bi = "biallelic_autosomal" in p["modes"] and not is_mono
+        is_xl = any("X" in m for m in p["modes"])
+        mode_for_model = "monoallelic_autosomal" if is_mono else ("biallelic_autosomal" if is_bi else ("monoallelic_X" if is_xl else "unspecified"))
+        unseen_keys.append((g, ent))
+        unseen_vecs.append(build_feature_vector(
+            g, ent, mode_for_model, pf, gene_cv.get(g, {}),
+            gnomad.get(g, {}), collins.get(g, {}), gene_dose.get(g, {}),
+            reg_hi3, reg_ts3, uniprot.get(g, {}),
+        ))
+    unseen_probs = dict(zip(unseen_keys, full_predictor.predict_batch(unseen_vecs)))
+
+    for (g, ent), p in sorted(prog_pairs.items()):
+        pf, mondo_tier = resolve_pair_clinvar(g, ent, pair_cv, pair_by_gene, ancestors)
+        gf = gene_cv.get(g, {})
+        cv_active = pf if pf.get("n_total", 0) >= 3 else gf
+        gn = gnomad.get(g, {})
+        co = collins.get(g, {})
+        gd = gene_dose.get(g, {})
+        up = uniprot.get(g, {})
+        tp = topo.get(g, {})
+        nf = nf_genes.get(g, {})
+        rna = nf.get("rnaRegulation") or {}
+        ot_dids = set((nf.get("openTargetsTarget") or {}).get("distinctDiseaseIdsWithPrograms") or [])
+        unoccupied_ot = ent not in ot_dids
+
+        has_lof = bool(p["families"] & {"loss of function", "haploinsufficiency"})
+        has_gof = bool(p["families"] & {"gain of function"})
+        has_dn = bool(p["families"] & {"dominant negative"})
+        has_ts = bool(p["families"] & {"dosage gain"})
+        multi_family = sum([has_lof, has_gof, has_dn, has_ts]) > 1
+
+        is_mono = bool(p["modes"] & {"monoallelic_autosomal", "dosage"})
+        is_bi = "biallelic_autosomal" in p["modes"] and not is_mono
+        is_xl = any("X" in m for m in p["modes"])
+        mode_for_model = "monoallelic_autosomal" if is_mono else ("biallelic_autosomal" if is_bi else ("monoallelic_X" if is_xl else "unspecified"))
+
+        # Strictly OOF probability for G2P genes, full model for non-G2P genes (zero self-leakage!)
+        if (g, ent) in oof_map["byPair"]:
+            p_lof, p_gof, p_dn = oof_map["byPair"][(g, ent)]
+            prob_source = "oof_5fold_gene_grouped"
+        elif g in oof_map["byGene"]:
+            # Average OOF across gene's held-out folds to avoid ever scoring a training gene with full model
+            arr = oof_map["byGene"][g]
+            p_lof = round(sum(x[0] for x in arr) / len(arr), 4)
+            p_gof = round(sum(x[1] for x in arr) / len(arr), 4)
+            p_dn = round(sum(x[2] for x in arr) / len(arr), 4)
+            prob_source = "oof_gene_mean"
+        else:
+            p_lof, p_gof, p_dn = unseen_probs[(g, ent)]
+            prob_source = "full_m2_unseen_gene"
+
+        is_dup_ent = is_structural_duplication_entity(ent, ds, ent_names)
+        is_rep = g in repeat_genes
+        gates = evaluate_safety_gates(
+            g,
+            has_lof=has_lof, has_gof=has_gof, has_dn=has_dn, has_ts=has_ts,
+            is_mono=is_mono, is_biallelic_or_hemi=(is_bi or is_xl),
+            is_duplication_entity=is_dup_ent, is_repeat_gene=is_rep,
+            p_dn=p_dn, gn=gn, co=co, gd=gd, reg_ts3=reg_ts3,
+        )
+        for gk, gv in gates.items():
+            if gv:
+                safety_gate_counts[gk] += 1
+
+        safety_route = route_mechanism_safety(
+            p_lof, p_gof, p_dn, is_duplication=is_dup_ent or has_ts, is_repeat=is_rep
+        )
+        cds_bp = gene_aa_len.get(g, 0) * 3
+        g_paralogs = []
+        for par in paralogs.get(g, ()):
+            p_rna = (nf_genes.get(par["gene"], {}).get("rnaRegulation") or {})
+            has_p_nmd = bool((p_rna.get("nmdIsoformCount") or 0) > 0 or (p_rna.get("retainedIntronIsoformCount") or 0) > 0)
+            g_paralogs.append(dict(gene=par["gene"], groups=par["groups"], hasNmdSpliceIsoform=has_p_nmd))
+
+        eligible_mods, guarded_notes = route_biologic_modalities(
+            has_lof=has_lof, has_gof=has_gof, has_dn=has_dn, has_ts=has_ts,
+            is_mono=is_mono, is_bi_or_xl=(is_bi or is_xl), cds_bp=cds_bp,
+            gates=gates, up=up, cv=cv_active, rna=rna, topo=tp, paralogs=g_paralogs,
+        )
+        delivery_tier = classify_delivery_tier(up, tp)
+        claims = build_six_claims(
+            conflict=p["conflict"], multi_family=multi_family, safety_route=safety_route,
+            gates=gates, delivery_tier=delivery_tier, topo=tp, unoccupied_ot=unoccupied_ot,
+        )
+
+        # VOI counters
+        if p["conflict"] or multi_family:
+            voi_counts["mechanismConflictOrMultiFamily"] += 1
+        if gates["gate4DominantNegativeGuard"]:
+            voi_counts["dominantNegativeStoichiometry"] += 1
+        if gates["gate1UpperDosageCeiling"] and has_lof:
+            voi_counts["upperDosageCeilingAlert"] += 1
+        if gates["gate2FragileWtReserve"] and (has_gof or has_dn or has_ts):
+            voi_counts["fragileWtReserveForKnockdown"] += 1
+        if has_lof and cds_bp > 4000:
+            voi_counts["largeCdsOver4kb"] += 1
+        if tp.get("brainNeuralPct", 0) >= 0.90 and tp.get("heartCardioPct", 0) >= 0.90:
+            voi_counts["dualBrainHeartOffTarget"] += 1
+        if not unoccupied_ot:
+            voi_counts["existingOpenTargetsProgram"] += 1
+
+        delivery_counts[delivery_tier] += 1
+        for mid in eligible_mods:
+            modality_counts[mid] += 1
+            if unoccupied_ot:
+                modality_unoccupied[mid] += 1
+
+        rec_id = hashlib.sha256(encode([g, ent])).hexdigest()[:16]
+        by_gene_records[g].append(dict(
+            id=rec_id, gene=g, entity=ent, disease=p["name"] or ent,
+            diagnoses=sorted(p["diagnoses"]),
+            families=sorted(p["families"]), modes=sorted(p["modes"]), tiers=sorted(p["tiers"]),
+            conflict=p["conflict"], multiFamily=multi_family,
+            mondoClinvarTier=mondo_tier, probSource=prob_source,
+            posteriors=dict(lof=p_lof, gof=p_gof, dn=p_dn),
+            safetyRoute=safety_route, gates=gates,
+            eligibleModalities=eligible_mods, guardedNotes=guarded_notes,
+            deliveryTier=delivery_tier, topology=tp,
+            uniprot=dict(
+                secreted=bool(up.get("is_secreted")), lysosomal=bool(up.get("is_lysosomal")),
+                plasmaMembraneEcd=bool(up.get("is_plasma_membrane") and up.get("has_ecd")),
+                ecdAa=up.get("ecd_aa", 0), homomer=bool(up.get("is_homomer")),
+                structural=bool(up.get("is_structural")), channel=bool(up.get("is_channel")),
+            ),
+            allelic=dict(
+                cdsBp=cds_bp, exonCount=gf.get("exon_count", 0),
+                exonIneligibleForStopSeries=bool(gf.get("exon_ineligible_for_stop_series")),
+                nTotal=cv_active.get("n_total", 0), nNonsense=cv_active.get("n_nonsense", 0),
+                nFrameshift=cv_active.get("n_frameshift", 0), nSplice=cv_active.get("n_splice", 0),
+                nMissense=cv_active.get("n_missense", 0), nCnvDel=cv_active.get("n_cnv_del", 0),
+                nCnvDup=cv_active.get("n_cnv_dup", 0), nNmd=cv_active.get("n_plof_nmd", 0),
+                nNmdEscape=cv_active.get("n_plof_escape", 0), nAbe=cv_active.get("n_abe", 0),
+                nCbe=cv_active.get("n_cbe", 0), ptcCodons=cv_active.get("ptc_codons", {}),
+            ),
+            dosageConstraint=dict(
+                loeuf=gn.get("loeuf"), misZ=gn.get("mis_z"),
+                pHaplo=co.get("pHaplo"), pTriplo=co.get("pTriplo"),
+                clingenHi=gd.get("hi"), clingenTs=gd.get("ts"),
+                regionTs3=reg_ts3.get(g, []),
+            ),
+            paralogs=g_paralogs[:8],
+            unoccupiedOpenTargets=unoccupied_ot,
+            claims=claims,
+        ))
+
+    # Build versioned snapshot directory
+    code_hashes = {
+        p.name: digest(p)
+        for p in sorted(Path(__file__).parent.glob("*.py"))
+    }
+    version_payload = dict(inputs=input_hashes, code=code_hashes, mechanisms=mech_manifest["version"])
+    version = hashlib.sha256(encode(version_payload)).hexdigest()[:20]
+    folder = OUT / version
+    (folder / "shards").mkdir(parents=True, exist_ok=True)
+
+    index_rows = []
+    shard_hashes = {}
+    sorted_genes = sorted(by_gene_records)
+    for i, g in enumerate(sorted_genes):
+        shard_name = f"shards/{i // 40}.json"
+        if i % 40 == 0:
+            bucket = {}
+        bucket[g] = by_gene_records[g]
+        for r in by_gene_records[g]:
+            index_rows.append([
+                r["id"], r["gene"], r["entity"], r["disease"],
+                r["families"], r["posteriors"]["lof"], r["posteriors"]["gof"], r["posteriors"]["dn"],
+                r["safetyRoute"]["route"], r["deliveryTier"], r["eligibleModalities"],
+                [k for k, v in r["gates"].items() if v],
+                r["unoccupiedOpenTargets"], r["allelic"]["nTotal"], r["allelic"]["cdsBp"],
+                len(r["paralogs"]), r["allelic"]["exonIneligibleForStopSeries"], shard_name,
+            ])
+        if i % 40 == 39 or i + 1 == len(sorted_genes):
+            shard_hashes[shard_name] = save(folder, shard_name, bucket)
+
+    # Cross-disease FASTA-verified PTC stop-codon platforms
+    tot_ptc = sum(global_ptc["codons"].values())
+    codons_payload = dict(
+        totalVerifiedNonsenseSnvs=tot_ptc,
+        byCodon={
+            st: dict(
+                variants=int(global_ptc["codons"][st]),
+                share=round(global_ptc["codons"][st] / max(1, tot_ptc), 4),
+                genes=len(global_ptc["codon_genes"][st]),
+                nmdCompetent=int(global_ptc["nmd_by_codon"][st]),
+                nmdEscape=int(global_ptc["esc_by_codon"][st]),
+            )
+            for st in ("TAG", "TGA", "TAA")
+        },
+        topPlatforms=[
+            dict(
+                wtAminoAcid=raa, stopCodon=st, label=f"{raa} -> {st}",
+                variants=int(cnt), share=round(cnt / max(1, tot_ptc), 4),
+                genes=len(global_ptc["pair_genes"][(raa, st)]),
+                adarExactWt=(raa == "Trp" and st in ("TAG", "TGA")),
+            )
+            for (raa, st), cnt in global_ptc["pairs"].most_common(12)
+        ],
+    )
+
+    validation_payload = dict(
+        version=version,
+        mechanismsBaseline=mech_manifest["version"],
+        gwasGovernance=gwas_status,
+        mondoWithheldMatchTiers=dict(match_tiers),
+        oofMechanismCV=cv_metrics,
+        clinicalValidation72Mendelian=clinical_validation,
+        voiBottlenecks=dict(voi_counts),
+        deliveryTiers=dict(delivery_counts),
+        modalityCounts=dict(modality_counts),
+        modalityUnoccupiedCounts=dict(modality_unoccupied),
+        safetyGateTriggers=dict(safety_gate_counts),
+    )
+
+    hashes = {
+        "index.json": save(folder, "index.json", index_rows),
+        "codons.json": save(folder, "codons.json", codons_payload),
+        "validation.json": save(folder, "validation.json", validation_payload),
+    }
+
+    manifest = dict(
+        schemaVersion="1.0.0",
+        version=version,
+        mechanismsBaseline=mech_manifest["version"],
+        inputs=input_hashes,
+        code=code_hashes,
+        gwasGovernance=gwas_status,
+        biologicClasses=list(BIOLOGIC_CLASSES),
+        counts=dict(
+            strata=len(index_rows),
+            genes=len(sorted_genes),
+            ptcCodonSnvs=tot_ptc,
+            clingenRegionTs3Genes=len(reg_ts3),
+            repeatGuardGenes=len(repeat_genes),
+        ),
+        hashes=hashes,
+        shards=shard_hashes,
+    )
+    save(OUT, "manifest.json", manifest)
+    print(f"Built biologics release {version}: {len(index_rows)} strata across {len(sorted_genes)} genes; "
+          f"DN AUROC={cv_metrics['all']['dominant negative']['auroc']}, "
+          f"AD DN AUPRC={cv_metrics['monoallelicAD']['dominant negative']['auprc']}, "
+          f"PTC SNVs={tot_ptc:,}")
+    return manifest
+
+
+if __name__ == "__main__":
+    build()

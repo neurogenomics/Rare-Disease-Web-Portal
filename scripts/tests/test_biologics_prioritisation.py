@@ -1,0 +1,162 @@
+"""Unit and regression tests for P0/P1 M1 fixes and the zero-leakage biologics prioritisation engine."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.biologics.allelic_architecture import CANONICAL_REPEAT_GENES, decode_stop_codon
+from scripts.biologics.inputs import verify_gwas_ledger
+from scripts.biologics.mechanism_model import route_mechanism_safety
+from scripts.biologics.modality_router import (
+    BIOLOGIC_CLASS_IDS,
+    build_six_claims,
+    classify_delivery_tier,
+    evaluate_safety_gates,
+    route_biologic_modalities,
+)
+from scripts.mechanism_classes import is_structural_duplication_entity
+from scripts.myeloid_contrasts import resolve_hpa_symbols
+from scripts.opportunities import CORE, expand_hpo_terms, screen
+
+
+class M1DataJoinFixesTests(unittest.TestCase):
+    def test_hpo_descendant_propagation_recovers_pick_and_alsp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            adj = Path(tmp) / "adj.json"
+            adj.write_text(json.dumps([
+                {"source": "HP:0000726", "target": "HP:0002145"},  # Dementia -> Frontotemporal dementia (Pick)
+                {"source": "HP:0000726", "target": "HP:0000727"},  # Dementia -> Frontal lobe dementia (CSF1R ALSP)
+            ]))
+            expanded = expand_hpo_terms(CORE, adj_path=adj)
+            self.assertIn("HP:0002145", expanded)
+            self.assertIn("HP:0000727", expanded)
+            self.assertEqual(screen({"HP:0002145"}, ["Pick disease"], core_terms=expanded), "Core")
+            self.assertEqual(screen({"HP:0000727"}, ["Leukoencephalopathy, diffuse hereditary, with spheroids"], core_terms=expanded), "Core")
+
+    def test_hpa_multi_ensembl_rescues_matr3_and_tbce(self):
+        hp_rows = [
+            ("MATR3", "ENSG00000015479", 10.0, 2.0, 5.0, "macrophages"),
+            ("MATR3", "ENSG00000280987", 1.0, 1.0, 1.0, "monocytes"),
+            ("SINGLE", "ENSG00000100001", 8.0, 1.0, 2.0, "macrophages"),
+            ("AMBIG", "ENSG00000200001", 3.0, 1.0, 1.0, "macrophages"),
+            ("AMBIG", "ENSG00000200002", 4.0, 1.0, 1.0, "macrophages"),
+        ]
+        resolved = resolve_hpa_symbols(hp_rows, {"MATR3": "ENSG00000015479.19"})
+        self.assertIn("MATR3", resolved)
+        self.assertEqual(resolved["MATR3"][0], 10.0)
+        self.assertIn("SINGLE", resolved)
+        self.assertNotIn("AMBIG", resolved)
+
+    def test_structural_duplication_guard_blocks_mecp2_dup(self):
+        ds = {
+            "OMIM:300260": {"entity": "MONDO:0010283", "names": {"OMIM": "MECP2 duplication syndrome"}},
+            "OMIM:312750": {"entity": "MONDO:0010726", "names": {"OMIM": "Rett syndrome"}},
+        }
+        self.assertTrue(is_structural_duplication_entity("MONDO:0010283", ds))
+        self.assertFalse(is_structural_duplication_entity("MONDO:0010726", ds))
+
+
+class BiologicsEngineTests(unittest.TestCase):
+    def test_exact_fasta_stop_codon_decoding(self):
+        # 5'UTR = "AAA" (len 3), CDS = "CAG CGA TGG AAA" -> Gln(1) Arg(2) Trp(3) Lys(4)
+        seq = "AAACAGCGA" + "TGGAAA"
+        self.assertEqual(decode_stop_codon(seq, 3, 1, "C", "T"), "TAG")   # Gln -> TAG
+        self.assertEqual(decode_stop_codon(seq, 3, 4, "C", "T"), "TGA")   # Arg -> TGA
+        self.assertEqual(decode_stop_codon(seq, 3, 8, "G", "A"), "TAG")   # Trp -> TAG (ADAR WT)
+        self.assertEqual(decode_stop_codon(seq, 3, 9, "G", "A"), "TGA")   # Trp -> TGA (ADAR WT)
+        self.assertIsNone(decode_stop_codon(seq, 3, 1, "G", "T"))          # ref base mismatch rejected
+
+    def test_repeat_expansion_registry_covers_clinvar_blindspots(self):
+        for g in ("HTT", "C9orf72", "DMPK", "ATXN1", "ATXN3", "FMR1", "FXN", "RFC1", "CNBP"):
+            self.assertIn(g, CANONICAL_REPEAT_GENES)
+
+    def test_asymmetric_mechanism_safety_routing(self):
+        self.assertEqual(route_mechanism_safety(0.95, 0.03, 0.02, is_duplication=True)["route"], "structural_copy_gain")
+        self.assertEqual(route_mechanism_safety(0.93, 0.04, 0.03, is_repeat=True)["route"], "repeat_expansion")
+        self.assertEqual(route_mechanism_safety(0.55, 0.25, 0.20)["route"], "dn_safety_review")
+        self.assertEqual(route_mechanism_safety(0.45, 0.50, 0.05)["route"], "gof_or_mixed_review")
+        self.assertEqual(route_mechanism_safety(0.92, 0.05, 0.03)["route"], "lof_high_conf")
+
+    def test_six_safety_gates_and_modality_routing_controls(self):
+        # Control 1: CHD2 upper dosage ceiling blocks uncalibrated single-AAV & epigenetic activation
+        chd2_gates = evaluate_safety_gates(
+            "CHD2", has_lof=True, has_gof=False, has_dn=False, has_ts=False,
+            is_mono=True, is_biallelic_or_hemi=False, is_duplication_entity=False, is_repeat_gene=False,
+            p_dn=0.02, gn={"loeuf": 0.1}, co={"pHaplo": 0.99, "pTriplo": 0.986}, gd={"hi": 3, "ts": 0}, reg_ts3={},
+        )
+        self.assertTrue(chd2_gates["gate1UpperDosageCeiling"])
+        chd2_mods, chd2_notes = route_biologic_modalities(
+            has_lof=True, has_gof=False, has_dn=False, has_ts=False, is_mono=True, is_bi_or_xl=False,
+            cds_bp=5484, gates=chd2_gates, up={}, cv={"n_nonsense": 40, "n_splice": 10}, rna={"nmdIsoformCount": 2},
+            topo={}, paralogs=[{"gene": "CHD1"}],
+        )
+        self.assertNotIn("single_aav_gene_addition", chd2_mods)
+        self.assertNotIn("epigenetic_activation_crispra_zf", chd2_mods)
+        self.assertTrue(any("dosage ceiling" in n.lower() for n in chd2_notes))
+
+        # Control 2: TTR secreted GoF with tolerant LOEUF allows hepatic GalNAc-siRNA and extracellular mAb
+        ttr_gates = evaluate_safety_gates(
+            "TTR", has_lof=False, has_gof=True, has_dn=False, has_ts=False,
+            is_mono=True, is_biallelic_or_hemi=False, is_duplication_entity=False, is_repeat_gene=False,
+            p_dn=0.05, gn={"loeuf": 1.05}, co={"pHaplo": 0.31, "pTriplo": 0.2}, gd={"hi": 0, "ts": 0}, reg_ts3={},
+        )
+        self.assertFalse(ttr_gates["gate2FragileWtReserve"])
+        ttr_mods, _ = route_biologic_modalities(
+            has_lof=False, has_gof=True, has_dn=False, has_ts=False, is_mono=True, is_bi_or_xl=False,
+            cds_bp=441, gates=ttr_gates, up={"is_secreted": 1}, cv={}, rna={},
+            topo={"liverHepPct": 0.99}, paralogs=[],
+        )
+        self.assertIn("hepatic_galnac_sirna_lnp_ko", ttr_mods)
+        self.assertIn("extracellular_mab_antagonist_lytac", ttr_mods)
+        self.assertTrue(set(ttr_mods) <= BIOLOGIC_CLASS_IDS)
+
+        # Control 3: Fragile WT reserve blocks non-selective knockdown -> routes to allele-selective
+        pik_gates = evaluate_safety_gates(
+            "PIK3CD", has_lof=False, has_gof=True, has_dn=False, has_ts=False,
+            is_mono=True, is_biallelic_or_hemi=False, is_duplication_entity=False, is_repeat_gene=False,
+            p_dn=0.04, gn={"loeuf": 0.23}, co={"pHaplo": 0.96, "pTriplo": 0.5}, gd={"hi": 0, "ts": 0}, reg_ts3={},
+        )
+        self.assertTrue(pik_gates["gate2FragileWtReserve"])
+        pik_mods, _ = route_biologic_modalities(
+            has_lof=False, has_gof=True, has_dn=False, has_ts=False, is_mono=True, is_bi_or_xl=False,
+            cds_bp=3132, gates=pik_gates, up={}, cv={}, rna={}, topo={}, paralogs=[],
+        )
+        self.assertNotIn("nonselective_knockdown_aso_sirna", pik_mods)
+        self.assertIn("allele_selective_or_silence_replace", pik_mods)
+
+        # Control 4: RPE65 biallelic LoF contradicts TANGO upregulation while keeping single-AAV
+        rpe_gates = evaluate_safety_gates(
+            "RPE65", has_lof=True, has_gof=False, has_dn=False, has_ts=False,
+            is_mono=False, is_biallelic_or_hemi=True, is_duplication_entity=False, is_repeat_gene=False,
+            p_dn=0.01, gn={"loeuf": 0.8}, co={"pHaplo": 0.2, "pTriplo": 0.2}, gd={"hi": 0, "ts": 0}, reg_ts3={},
+        )
+        self.assertTrue(rpe_gates["gate3IntactAlleleAbsent"])
+        rpe_mods, _ = route_biologic_modalities(
+            has_lof=True, has_gof=False, has_dn=False, has_ts=False, is_mono=False, is_bi_or_xl=True,
+            cds_bp=1602, gates=rpe_gates, up={}, cv={"n_nonsense": 10}, rna={"nmdIsoformCount": 3},
+            topo={"primaryOrg": "Eye_Retina"}, paralogs=[],
+        )
+        self.assertIn("single_aav_gene_addition", rpe_mods)
+        self.assertNotIn("tango_nmd_diversion_aso", rpe_mods)
+        self.assertEqual(classify_delivery_tier({}, {"primaryOrg": "Eye_Retina"}), "T3_Intracellular_Eye_Local")
+
+    def test_six_non_collapsed_claims_and_gwas_ledger_guard(self):
+        claims = build_six_claims(
+            conflict=False, multi_family=False,
+            safety_route={"abstain": False, "label": "High-confidence reduced function"},
+            gates={"gate1UpperDosageCeiling": True, "gate2FragileWtReserve": False, "gate4DominantNegativeGuard": False},
+            delivery_tier="T1a_Secreted_Extracellular",
+            topo={"fetalMaxPct": 0.95, "fetalExcess": 0.20, "brainNeuralPct": 0.1, "heartCardioPct": 0.1},
+            unoccupied_ot=True,
+        )
+        self.assertEqual(len(claims), 6)
+        self.assertEqual(claims["direction_dosage"]["status"], "unknown")
+        self.assertEqual(claims["exposure_delivery"]["status"], "supported")
+
+        self.assertEqual(verify_gwas_ledger(None)["gwasInputsIngested"], 0)
+        with self.assertRaises(ValueError):
+            verify_gwas_ledger([{"studyId": "bad_incomplete"}])
+
+
+if __name__ == "__main__":
+    unittest.main()

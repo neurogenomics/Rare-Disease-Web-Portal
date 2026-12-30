@@ -67,10 +67,31 @@ def decide(review,strong,conflict,complete):
     return {"rescue":"Test restoration","model":"Check translation","source":"Resolve mechanism","genetics":"Explore feasibility"}.get(review["level"],"Hold")
 
 
-def screen(signals,names):
-    if CORE.intersection(signals) or any(TARGET.search(n) for n in names):
+def expand_hpo_terms(roots, adj_path=None):
+    """Expand HPO roots to include all is_a descendants from hpoADJ_full.json when available."""
+    expanded = set(roots)
+    path = adj_path or (Path(__file__).resolve().parents[1] / "data/hpoADJ_full.json")
+    if not path.exists():
+        return expanded
+    children = defaultdict(set)
+    for edge in json.loads(path.read_text()):
+        src, dst = edge.get("source"), edge.get("target")
+        if src and dst:
+            children[src].add(dst)
+    queue = list(expanded)
+    while queue:
+        cur = queue.pop()
+        for child in children.get(cur, ()):
+            if child not in expanded:
+                expanded.add(child)
+                queue.append(child)
+    return expanded
+
+
+def screen(signals,names,core_terms=CORE,wide_terms=WIDE):
+    if core_terms.intersection(signals) or any(TARGET.search(n) for n in names):
         return "Core"
-    return "Broader" if WIDE.intersection(signals) else ""
+    return "Broader" if wide_terms.intersection(signals) else ""
 
 
 def searches():
@@ -173,17 +194,18 @@ def build():
             for i in r["diagnoses"]:
                 if i in ds:
                     names[pair].update(n for n in ds[i]["names"].values() if n)
+    core_expanded = expand_hpo_terms(CORE)
     allrows=[]
     for pair in sorted(names):
         g,entity=pair
-        label=screen(terms[entity],names[pair])
+        label=screen(terms[entity],names[pair],core_terms=core_expanded)
         review=manual.get(pair)
         if not label and not review:
             continue
         action=decide(review,bool(linked[pair]),pair in flags,trials.get(g,{}).get("complete"))
         profile=cells.get(g)
         allrows.append(dict(gene=g,entity=entity,disease=min(names[pair],key=lambda x:(len(x),x)),
-            selection=label or "Literature addition",coding=lengths.get(g),terms=sorted(terms[entity]&(CORE|WIDE)),
+            selection=label or "Literature addition",coding=lengths.get(g),terms=sorted(terms[entity]&(core_expanded|WIDE)),
             support=sorted(linked[pair]),conflict=pair in flags,effects=sorted(effects[pair]),
             action=action,compartmentCall=identify(profile,(review or {}).get("cellEvidence",[])),**(
             {"review":review} if review else {})))

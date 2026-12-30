@@ -1,0 +1,44 @@
+{
+  "Collins_rCNV_2022.dosage_sensitivity_scores.tsv.gz": {
+    "sha256": "7ebdb970a4c9dc062352f9ee2771100c07ce579a3ac7eda6042569e0b9b91981"
+  },
+  "MANE.GRCh38.v1.5.refseq_genomic.gff.gz": {
+    "sha256": "040f0d4056de2e9a416cd52bc20ff07ef403baadf5f5968faf188907893f6002"
+  },
+  "MANE.GRCh38.v1.5.refseq_rna.fna.gz": {
+    "sha256": "7280512e57fd8599ab4e3a4a2e809b7f1780c3b9e30a8ca78ca937a7d8dee98c"
+  },
+  "MANE.GRCh38.v1.5.summary.txt.gz": {
+    "sha256": "d10ace2720681a3b2e0eefd9da4f551274a6b4141ac9bfd6a2565dfb6e9ad55c"
+  },
+  "clingen-dosage-GRCh38.tsv": {
+    "sha256": "e61cbc55bac615d82b3dee6dcf416940f67acc15619380dd25cc538c1d6f6522"
+  },
+  "clingen_regions_GRCh38.tsv": {
+    "sha256": "499c3a539bdabd2decd5922abd38e4caa54a3aa2f36dcb865300966d06d93abd",
+    "url": "https://ftp.clinicalgenome.org/ClinGen_region_curation_list_GRCh38.tsv"
+  },
+  "discovery.ndjson.gz": {
+    "sha256": "751f8a5216c159dddf92f28515dac9c5553a7c364f0195d23ab336987f7b343a"
+  },
+  "gnomad.v4.1.constraint_metrics.tsv": {
+    "sha256": "68d8abdb7fc48f570869b02dfaa74b9fecaece7fcc5f301ddca40ec1ce12da00"
+  },
+  "hgnc_complete_set.txt": {
+    "sha256": "fc4222387a3a348f28f535ceb61155ac4924812ce980af51b7a36c9db09a2165",
+    "url": "https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt"
+  },
+  "mondo.obo": {
+    "sha256": "925a531c463303ea2c00e00ba9c9b36a9651ffcea288134f0bc5c40ee50d65b9"
+  },
+  "normalized_features.json.gz": {
+    "sha256": "2700eb4ed5308c5bbc1f98b2065f90c1cb7307b9c2d028e8dcd478fc01224403"
+  },
+  "uniprot_human_biologics.tsv.gz": {
+    "sha256": "650807e377f82f8f9e48434522f778d2b333408340c501c32accf99810344b6a",
+    "url": "https://rest.uniprot.org/uniprotkb/stream?compressed=true&format=tsv&fields=accession,gene_primary,xref_hgnc,length,cc_subunit,cc_subcellular_location,ft_signal,ft_transmem,ft_topo_dom,cc_ptm,keyword,xref_complexportal&query=%28reviewed%3Atrue%29+AND+%28organism_id%3A9606%29"
+  },
+  "variant_summary.txt.gz": {
+    "sha256": "317873b4521a42fe77aa8114ee0af0f7c508d013f4c4352b32162730bf858065"
+  }
+}

@@ -1,0 +1,85 @@
+"""Frozen input registry, SHA-256 verification, and GWAS governance checks for biologics prioritisation."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.priority.sources import ROOT, CACHE, digest
+
+RAW = CACHE.parent
+BIOLOGICS_RAW = ROOT / "data/evidence/biologics_raw"
+OUT = ROOT / "frontend/public/data/biologics"
+LOCK_FILE = Path(__file__).with_name("biologics-inputs.json")
+
+REQUIRED_GWAS_LEDGER_FIELDS = (
+    "studyId",
+    "trait",
+    "ancestry",
+    "genomeBuild",
+    "effectAllele",
+    "effectScale",
+    "ldReference",
+    "restrictedCohortsStatus",
+    "publishedN",
+    "releasedN",
+    "overlapReconciled",
+    "accessRoute",
+    "sha256",
+)
+
+
+def verify_gwas_ledger(ledger: list[dict] | None) -> dict:
+    """Enforce gwas-summary-stats/SKILL.md release-ledger invariants if any GWAS inputs are ever registered."""
+    if not ledger:
+        return dict(
+            gwasInputsIngested=0,
+            status="no_gwas_ingested",
+            policy="Strictly aggregate rare-variant curation and reference atlases only; "
+                   "any future common-variant/modifier GWAS input requires a verified release ledger "
+                   "pinning build, ancestry, LD panel, 23andMe/MVP/UKB inclusion, overlap, and authorized route.",
+        )
+    errors = []
+    for i, entry in enumerate(ledger):
+        missing = [k for k in REQUIRED_GWAS_LEDGER_FIELDS if not entry.get(k)]
+        if missing:
+            errors.append(f"entry[{i}] missing required ledger fields: {', '.join(missing)}")
+        if entry.get("restrictedCohortsStatus") == "unknown":
+            errors.append(f"entry[{i}] restrictedCohortsStatus cannot be unknown")
+    if errors:
+        raise ValueError("Invalid GWAS release ledger: " + "; ".join(errors))
+    return dict(gwasInputsIngested=len(ledger), status="verified_ledger")
+
+
+def resolve_input_paths() -> dict[str, Path]:
+    """Resolve local read-only raw paths for all human-data inputs."""
+    return {
+        "uniprot_human_biologics.tsv.gz": BIOLOGICS_RAW / "uniprot_human_biologics.tsv.gz",
+        "clingen_regions_GRCh38.tsv": BIOLOGICS_RAW / "clingen_regions_GRCh38.tsv",
+        "hgnc_complete_set.txt": BIOLOGICS_RAW / "hgnc_complete_set.txt",
+        "Collins_rCNV_2022.dosage_sensitivity_scores.tsv.gz": BIOLOGICS_RAW / "Collins_rCNV_2022.dosage_sensitivity_scores.tsv.gz",
+        "MANE.GRCh38.v1.5.refseq_rna.fna.gz": BIOLOGICS_RAW / "MANE.GRCh38.v1.5.refseq_rna.fna.gz",
+        "normalized_features.json.gz": BIOLOGICS_RAW / "normalized_features.json.gz",
+        "gnomad.v4.1.constraint_metrics.tsv": RAW / "gnomad.v4.1.constraint_metrics.tsv",
+        "clingen-dosage-GRCh38.tsv": RAW / "clingen-dosage-GRCh38.tsv",
+        "variant_summary.txt.gz": RAW / "variant_summary.txt.gz",
+        "MANE.GRCh38.v1.5.summary.txt.gz": RAW / "MANE.GRCh38.v1.5.summary.txt.gz",
+        "MANE.GRCh38.v1.5.refseq_genomic.gff.gz": RAW / "MANE.GRCh38.v1.5.refseq_genomic.gff.gz",
+        "mondo.obo": CACHE / "mondo.obo",
+        "discovery.ndjson.gz": ROOT / "data/evidence/published/discovery.ndjson.gz",
+    }
+
+
+def verify_inputs(check_lock: bool = True) -> dict[str, str]:
+    """Verify presence and SHA-256 digests of all required local human inputs."""
+    paths = resolve_input_paths()
+    lock = json.loads(LOCK_FILE.read_text()) if (check_lock and LOCK_FILE.exists()) else {}
+    hashes = {}
+    for name, path in sorted(paths.items()):
+        if not path.exists():
+            raise FileNotFoundError(f"Missing required local input: {name} ({path})")
+        sha = digest(path)
+        expected = lock.get(name, {}).get("sha256")
+        if expected and sha != expected:
+            raise ValueError(f"SHA-256 mismatch for {name}: got {sha}, expected {expected}")
+        hashes[name] = sha
+    return hashes

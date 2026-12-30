@@ -51,8 +51,31 @@ def brain_signal(h,c,fold=2):
     return h[0]>=1 and c[0]>=.001 and h[0]>=fold*h[2] and c[0]>=fold*c[3]
 
 
-def profiles():
+def resolve_hpa_symbols(hp_rows, mane_ensembl=None):
+    """Deduplicate HPA rows by Gene name, using MANE Ensembl ID to rescue multi-Ensembl symbols (e.g. MATR3, TBCE)."""
+    seen=defaultdict(list)
+    for g,ens,*v in hp_rows:
+        seen[g].append((ens.split(".")[0] if ens else "", v))
+    out={}
+    for g,entries in seen.items():
+        if len(entries)==1:
+            out[g]=entries[0][1]
+        elif mane_ensembl and g in mane_ensembl:
+            target=mane_ensembl[g].split(".")[0]
+            matched=[v for ens,v in entries if ens==target]
+            if len(matched)==1:
+                out[g]=matched[0]
+    return out
+
+
+def profiles(mane_ensembl=None):
     import duckdb
+    if mane_ensembl is None:
+        try:
+            from scripts.mechanism_alleles import genes as _mane_genes
+            mane_ensembl={g:r.get("Ensembl_Gene","") for g,r in _mane_genes().items() if r.get("Ensembl_Gene")}
+        except Exception:
+            mane_ensembl={}
     # Maxima deliberately test the strongest alternative, not an average over many tissues.
     hp = duckdb.execute("""SELECT "Gene name", "Gene",
        max(nCPM) filter ("Cell type"='microglia'),
@@ -63,17 +86,14 @@ def profiles():
        from read_csv(?,delim='\t',header=true) group by 1,2
        having count(distinct "Cell type") filter ("Cell type" in ('macrophages','monocytes','kupffer cells'))=3""",
        [str(F/"hpa.tsv")]).fetchall()
-    seen=defaultdict(list)
-    for g,ens,*v in hp:
-        seen[g].append(v)
-    h={g:v[0] for g,v in seen.items() if len(v)==1}
+    h=resolve_hpa_symbols(hp,mane_ensembl)
     meta=json.loads((CW/"populations_metadata.json").read_text())
     cols=defaultdict(list)
     for r in meta:
         n=r["celltype_name"]
         if r["studies"]<3:
             continue
-        if re.search("monocyte|macrophage|Kupffer",n,re.I):
+        if re.search(r"monocyte|macrophage|Kupffer|\bcDC\d*\b|dendritic",n,re.I):
             if n.startswith("Brain:"):
                 cols["brain"].append(n)
             elif n.startswith(("Liver:", "Lung:", "Skin of body:", "Large intestine:", "Heart:", "Bone marrow:", "Blood: CD", "Spleen:", "Kidney:", "Small intestine:")):

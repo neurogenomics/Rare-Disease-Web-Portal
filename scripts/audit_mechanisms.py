@@ -207,7 +207,24 @@ def evaluate(out):
              "outsideSodium":[r for r in withheld if not re.fullmatch("SCN[0-9]+A",r["gene"])]}
     performance={g:{k:Counter(r[k] for r in group) for k in withheld[0] if k.startswith(("gene","disease")) and k!="gene"}
                  for g,group in subsets.items()}
-    report=dict(withheld=performance,version=m["version"],baseline=m["baseline"],tiers=m["summary"],excluded=m["excluded"],
+    citation_coverage = {}
+    for tier_name in sorted({r["tier"] for r in records}):
+        tier_rows = [r for r in records if r["tier"] == tier_name]
+        has_pmid = sum(bool(re.findall(r"\b\d{6,9}\b", " ".join(s["citations"] for s in r["sources"]))) for r in tier_rows)
+        citation_coverage[tier_name] = dict(total=len(tier_rows), withPmids=has_pmid, withoutPmids=len(tier_rows) - has_pmid)
+    class_stratified = {}
+    for eff in sorted({r["effect"] for r in withheld}):
+        sub = [r for r in withheld if r["effect"] == eff]
+        c = Counter(r["diseaseExtended"] for r in sub)
+        called = c["match"] + c["discordant"]
+        class_stratified[eff] = dict(
+            total=len(sub), match=c["match"], discordant=c["discordant"],
+            multiple=c["multiple"], unknown=c["unknown"],
+            recall=round(c["match"] / len(sub), 4) if sub else 0.0,
+            wrongWhenCalled=round(c["discordant"] / called, 4) if called else None,
+        )
+    report=dict(withheld=performance,classStratifiedWithheld=class_stratified,citationCoverage=citation_coverage,
+                version=m["version"],baseline=m["baseline"],tiers=m["summary"],excluded=m["excluded"],
                 observations=m["observations"],genomeGenes=display,uniqueVariationIDs=len(cids),
                 contexts=panel,endpoints=outcomes,therapies=clinical,channels=metrics,
                 validationFiles={f:digest(SOURCES/f) for f in ("mechanismContexts.json","curatedEvidence.json",
