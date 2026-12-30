@@ -166,6 +166,7 @@ export default function PriorityCensus() {
         return () => controller.abort();
     },[]);
     return <Layout><CustomHeader/><main className="pc-page">
+        <p><Link to="/prioritize/opportunities"><strong>UK DRI therapeutic shortlist →</strong></Link></p>
         <small>Therapeutic prioritisation / Evidence coverage</small>
         <h1>Rare disease census</h1>
         <p><Link to="/prioritize/mechanisms">Browse shared mechanisms and allele evidence</Link></p>
