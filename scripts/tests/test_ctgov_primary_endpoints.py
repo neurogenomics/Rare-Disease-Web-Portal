@@ -62,26 +62,58 @@ class TestOutcomeClassification(unittest.TestCase):
         cls.clinical_hpo = mod.load_clinical_hpo_terms(HPO_TERMS_PATH)
         cls.exact_lookup = mod.build_exact_hpo_lookup(cls.clinical_hpo)
 
-    def _adjudicate(self, title: str, analyses: list[dict], *, single_arm: bool = False) -> tuple[str, str]:
-        hpo_map = mod.map_primary_outcome_to_hpo(title, None, self.clinical_hpo, self.exact_lookup)
+    def _adjudicate(
+        self,
+        title: str,
+        analyses: list[dict],
+        *,
+        single_arm: bool = False,
+        groups: list[dict] | None = None,
+        description: str | None = None,
+        unit: str | None = None,
+        study: dict | None = None,
+        classes: list[dict] | None = None,
+    ) -> tuple[str, str]:
+        hpo_map = mod.map_primary_outcome_to_hpo(title, unit, self.clinical_hpo, self.exact_lookup)
+        om: dict = {"title": title, "analyses": analyses}
+        if groups is not None:
+            om["groups"] = groups
+        if description is not None:
+            om["description"] = description
+        if unit is not None:
+            om["unitOfMeasure"] = unit
+        if classes is not None:
+            om["classes"] = classes
         outcome, reason, _ = mod.adjudicate_primary_outcome(
-            {"title": title, "analyses": analyses},
+            om,
             hpo_map,
             is_single_arm_study=single_arm,
+            study=study,
         )
         return outcome, reason
 
     def test_superiority_positive_and_null(self) -> None:
+        groups = [{"id": "OG0", "title": "Experimental Drug"}, {"id": "OG1", "title": "Placebo"}]
         out_pos, reason_pos = self._adjudicate(
             "Percent of Predicted Forced Vital Capacity (FVC)",
-            [{"groupIds": ["OG0", "OG1"], "nonInferiorityType": "SUPERIORITY", "pValue": "0.0055"}],
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.0055",
+                "paramType": "Mean Difference (Final Values)",
+                "paramValue": "3.4",
+                "ciLowerLimit": "1.0",
+                "ciUpperLimit": "5.8",
+            }],
+            groups=groups,
         )
         self.assertEqual(out_pos, "Primary_Positive")
-        self.assertEqual(reason_pos, "superiority_p_lt_0_05")
+        self.assertEqual(reason_pos, "superiority_p_lt_0_05_favors_experimental")
 
         out_null, reason_null = self._adjudicate(
             "Change in Platelet Count From Baseline",
             [{"groupIds": ["OG0", "OG1"], "nonInferiorityType": "SUPERIORITY_OR_OTHER", "pValue": "0.12"}],
+            groups=groups,
         )
         self.assertEqual(out_null, "Primary_Null")
         self.assertEqual(reason_null, "superiority_p_gte_0_05")
@@ -89,8 +121,246 @@ class TestOutcomeClassification(unittest.TestCase):
         out_gt, _ = self._adjudicate(
             "Change in Intraocular Pressure (IOP)",
             [{"groupIds": ["OG0", "OG1"], "nonInferiorityType": "SUPERIORITY", "pValue": ">0.05"}],
+            groups=groups,
         )
         self.assertEqual(out_gt, "Primary_Null")
+
+    def test_directionality_comparator_favored_never_positive(self) -> None:
+        groups = [{"id": "OG0", "title": "Drug X"}, {"id": "OG1", "title": "Placebo"}]
+
+        # Higher-is-better measure (FVC), but Drug X - Placebo = -4.2 (p = 0.01) -> favors Placebo!
+        out_fvc_worse, reason_fvc_worse = self._adjudicate(
+            "Percent of Predicted Forced Vital Capacity (FVC)",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Mean Difference (Final Values)",
+                "paramValue": "-4.2",
+                "ciLowerLimit": "-7.4",
+                "ciUpperLimit": "-1.0",
+            }],
+            groups=groups,
+        )
+        self.assertEqual(out_fvc_worse, "Primary_Comparator_Favored")
+        self.assertNotEqual(out_fvc_worse, "Primary_Positive")
+        self.assertEqual(reason_fvc_worse, "superiority_p_lt_0_05_favors_comparator")
+
+        # Lower-is-better measure (LDL-C), but Drug X - Placebo = +12.5 (p = 0.01) -> favors Placebo!
+        out_ldl_worse, _ = self._adjudicate(
+            "Percent Change From Baseline in Low-Density Lipoprotein-Cholesterol (LDL-C)",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "LS Mean Difference",
+                "paramValue": "12.5",
+                "ciLowerLimit": "3.0",
+                "ciUpperLimit": "22.0",
+            }],
+            groups=groups,
+        )
+        self.assertEqual(out_ldl_worse, "Primary_Comparator_Favored")
+
+        # Event/attack rate HR > 1 (p = 0.01) -> higher hazard on Drug X -> favors Comparator!
+        study_arm_types = {
+            "protocolSection": {
+                "armsInterventionsModule": {
+                    "armGroups": [
+                        {"label": "Candidate Alpha", "type": "EXPERIMENTAL"},
+                        {"label": "Standard Care Beta", "type": "ACTIVE_COMPARATOR"},
+                    ]
+                }
+            }
+        }
+        out_hr_worse, _ = self._adjudicate(
+            "Time to First Convulsive Seizure Attack",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Hazard Ratio (HR)",
+                "paramValue": "1.65",
+                "ciLowerLimit": "1.12",
+                "ciUpperLimit": "2.42",
+            }],
+            groups=[{"id": "OG0", "title": "Candidate Alpha"}, {"id": "OG1", "title": "Standard Care Beta"}],
+            study=study_arm_types,
+        )
+        self.assertEqual(out_hr_worse, "Primary_Comparator_Favored")
+
+    def test_directionality_unclear_never_positive(self) -> None:
+        groups = [{"id": "OG0", "title": "Drug X"}, {"id": "OG1", "title": "Placebo"}]
+
+        # 1. Missing arm group mapping
+        out_no_groups, reason_no_groups = self._adjudicate(
+            "Percent of Predicted Forced Vital Capacity (FVC)",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Mean Difference (Final Values)",
+                "paramValue": "3.2",
+            }],
+            groups=None,
+        )
+        self.assertEqual(out_no_groups, "Unadjudicated_Direction_Unclear")
+        self.assertIn("missing_arm_group_mapping", reason_no_groups)
+
+        # 2. Missing paramValue (and no classes measurements)
+        out_no_pv, reason_no_pv = self._adjudicate(
+            "Percent of Predicted Forced Vital Capacity (FVC)",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+            }],
+            groups=groups,
+        )
+        self.assertEqual(out_no_pv, "Unadjudicated_Direction_Unclear")
+        self.assertIn("missing_param_value", reason_no_pv)
+
+        # 3. Ambiguous outcome polarity
+        out_amb_pol, reason_amb_pol = self._adjudicate(
+            "Change From Baseline in Custom Exploratory Index Score",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Mean Difference (Final Values)",
+                "paramValue": "2.5",
+            }],
+            groups=groups,
+        )
+        self.assertEqual(out_amb_pol, "Unadjudicated_Direction_Unclear")
+        self.assertIn("unknown_outcome_polarity", reason_amb_pol)
+
+        # 4. Multi-arm omnibus (3 groupIds) without clear pairwise direction
+        out_multi, reason_multi = self._adjudicate(
+            "Percent of Predicted Forced Vital Capacity (FVC)",
+            [{
+                "groupIds": ["OG0", "OG1", "OG2"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Mean Difference (Final Values)",
+                "paramValue": "3.0",
+            }],
+            groups=[
+                {"id": "OG0", "title": "Drug Low"},
+                {"id": "OG1", "title": "Drug High"},
+                {"id": "OG2", "title": "Placebo"},
+            ],
+        )
+        self.assertEqual(out_multi, "Unadjudicated_Direction_Unclear")
+        self.assertIn("multi_arm_omnibus", reason_multi)
+
+        # 5. Active-vs-active without structured EXPERIMENTAL vs COMPARATOR arm types
+        out_active, reason_active = self._adjudicate(
+            "Percent of Predicted Forced Vital Capacity (FVC)",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Mean Difference (Final Values)",
+                "paramValue": "3.0",
+            }],
+            groups=[{"id": "OG0", "title": "Montelukast"}, {"id": "OG1", "title": "Salmeterol"}],
+        )
+        self.assertEqual(out_active, "Unadjudicated_Direction_Unclear")
+        self.assertIn("ambiguous_arm_roles", reason_active)
+
+        # 6. Double-dummy active+placebo vs other active drug must not be misread as placebo arm
+        out_dd, _ = self._adjudicate(
+            "Change From Baseline in Systolic Blood Pressure",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Mean Difference (Final Values)",
+                "paramValue": "-5.0",
+            }],
+            groups=[{"id": "OG0", "title": "Losartan"}, {"id": "OG1", "title": "Amlodipine/Placebo"}],
+        )
+        self.assertEqual(out_dd, "Unadjudicated_Direction_Unclear")
+
+    def test_directionality_unambiguously_favoring_experimental_positive(self) -> None:
+        groups = [{"id": "OG0", "title": "Drug X"}, {"id": "OG1", "title": "Placebo"}]
+
+        # 1. Higher-is-better measure, mean diff > 0 -> Primary_Positive
+        out_hi, _ = self._adjudicate(
+            "Percent of Predicted Forced Vital Capacity (FVC)",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Mean Difference (Final Values)",
+                "paramValue": "4.1",
+                "ciLowerLimit": "1.2",
+                "ciUpperLimit": "7.0",
+            }],
+            groups=groups,
+        )
+        self.assertEqual(out_hi, "Primary_Positive")
+
+        # 2. Lower-is-better measure (IOP), mean diff < 0 -> Primary_Positive
+        out_lo, _ = self._adjudicate(
+            "Mean Change From Baseline in Intraocular Pressure (IOP)",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "LS Mean Difference",
+                "paramValue": "-2.8",
+                "ciLowerLimit": "-4.1",
+                "ciUpperLimit": "-1.5",
+            }],
+            groups=groups,
+        )
+        self.assertEqual(out_lo, "Primary_Positive")
+
+        # 3. Hazard Ratio < 1 for event/attack rate -> Primary_Positive
+        out_hr, _ = self._adjudicate(
+            "Time to First Convulsive Seizure Attack",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Hazard Ratio (HR)",
+                "paramValue": "0.58",
+                "ciLowerLimit": "0.39",
+                "ciUpperLimit": "0.86",
+            }],
+            groups=groups,
+        )
+        self.assertEqual(out_hr, "Primary_Positive")
+
+        # 4. Explicit higher-is-better improvement via structured arm types (EXPERIMENTAL vs NO_INTERVENTION)
+        study_ni = {
+            "protocolSection": {
+                "armsInterventionsModule": {
+                    "armGroups": [
+                        {"label": "Gene Therapy", "type": "EXPERIMENTAL"},
+                        {"label": "Observation", "type": "NO_INTERVENTION"},
+                    ]
+                }
+            }
+        }
+        out_struct, _ = self._adjudicate(
+            "Change From Baseline in Best-Corrected Visual Acuity (BCVA)",
+            [{
+                "groupIds": ["OG0", "OG1"],
+                "nonInferiorityType": "SUPERIORITY",
+                "pValue": "0.01",
+                "paramType": "Mean Difference (Final Values)",
+                "paramValue": "8.5",
+                "ciLowerLimit": "2.1",
+                "ciUpperLimit": "14.9",
+            }],
+            groups=[{"id": "OG0", "title": "Gene Therapy"}, {"id": "OG1", "title": "Observation"}],
+            unit="ETDRS letters",
+            study=study_ni,
+        )
+        self.assertEqual(out_struct, "Primary_Positive")
 
     def test_non_inferiority_failed_vs_unadjudicated(self) -> None:
         out_fail, reason_fail = self._adjudicate(
@@ -156,8 +426,19 @@ class TestOutcomeClassification(unittest.TestCase):
         out_mix, reason_mix = self._adjudicate(
             "Change in Forced Vital Capacity (FVC)",
             [
-                {"groupIds": ["OG0", "OG1"], "nonInferiorityType": "SUPERIORITY", "pValue": "0.003"},
+                {
+                    "groupIds": ["OG0", "OG1"],
+                    "nonInferiorityType": "SUPERIORITY",
+                    "pValue": "0.003",
+                    "paramType": "Mean Difference (Final Values)",
+                    "paramValue": "3.1",
+                },
                 {"groupIds": ["OG0", "OG2"], "nonInferiorityType": "SUPERIORITY", "pValue": "0.31"},
+            ],
+            groups=[
+                {"id": "OG0", "title": "Drug X"},
+                {"id": "OG1", "title": "Placebo"},
+                {"id": "OG2", "title": "Low Dose"},
             ],
         )
         self.assertEqual(out_mix, "Unadjudicated_No_PValue")
@@ -400,6 +681,10 @@ class TestSchemaAndDeduplication(unittest.TestCase):
                                 "title": "Percent of Predicted Forced Vital Capacity (FVC)",
                                 "timeFrame": "Week 52",
                                 "unitOfMeasure": "% predicted FVC",
+                                "groups": [
+                                    {"id": "OG0", "title": "Experimental Drug"},
+                                    {"id": "OG1", "title": "Placebo"},
+                                ],
                                 "analyses": [{
                                     "groupIds": ["OG0", "OG1"],
                                     "nonInferiorityType": "SUPERIORITY",
@@ -494,6 +779,27 @@ class TestSchemaAndDeduplication(unittest.TestCase):
             self.assertEqual(doc["rejectionLedger"]["composite_scale"], 1)
             self.assertEqual(doc["rejectionLedger"]["totalRejected"], 1)
             self.assertEqual(doc["rejectionLedger"]["mapped_single_hpo"], 1)
+            self.assertIn("v1ToV2DirectionalityTransition", doc["funnel"])
+            trans = doc["funnel"]["v1ToV2DirectionalityTransition"]["mappedSingleHpoPrimaryOutcomes"]
+            self.assertEqual(trans["v1PrimaryPositiveTotal"], 1)
+            self.assertEqual(trans["v2PrimaryPositive"], 1)
+            self.assertEqual(trans["v2PrimaryComparatorFavored"], 0)
+            self.assertEqual(trans["v2UnadjudicatedDirectionUnclear"], 0)
+
+            # Verify --readjudicate-cache writes v2 file + .sha256 without touching source cache
+            v2_out = tmp / "ctgov-endpoints-v2" / "ctgov_primary_endpoints_v2.json"
+            rc = mod.main([
+                "--readjudicate-cache",
+                "--cache-dir", str(tmp),
+                "--hpo-terms", str(HPO_TERMS_PATH),
+                "--curated-trials", str(tmp / "nonexistent.ndjson.gz"),
+                "--v2-out-path", str(v2_out),
+            ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(v2_out.exists())
+            sha_file = v2_out.with_suffix(".json.sha256")
+            self.assertTrue(sha_file.exists())
+            self.assertIn(mod.sha256_file(v2_out), sha_file.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

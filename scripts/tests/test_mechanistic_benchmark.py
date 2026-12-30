@@ -282,6 +282,155 @@ class TestCtgovIngestionAndOutputContract(unittest.TestCase):
         self.assertAlmostEqual(dh["rawUnmatched"]["meanArm1"], 0.935, places=4)
         self.assertAlmostEqual(dh["rawUnmatched"]["meanArm0"], 0.225, places=4)
         self.assertAlmostEqual(dh["matchedModalityDecade"]["ivwMeanDiff"], 0.71, places=4)
+        self.assertIn("commonSupport", out)
+        self.assertEqual(out["commonSupport"]["commonUnitCount"], 4)
+
+    def test_common_support_enforces_identical_unit_sets_and_v2_outcomes(self) -> None:
+        # Construct 3 distinct atlases with DIFFERENT evaluable gene sets:
+        # - GENE1..GENE4 present in ALL 3 atlases (common support)
+        # - GENE_DH_ONLY present ONLY in DescartesHuman (huge outlier)
+        # - GENE_CW_ONLY present ONLY in CellWeaver_scBaseCount (negative outlier)
+        def _make_atlas(extra_gene: str | None, scores_by_gene: dict[str, float]) -> dict:
+            genes = list(scores_by_gene.keys())
+            rank_pct = np.array([[scores_by_gene[g], 1.0 - scores_by_gene[g]] for g in genes], dtype=np.float32)
+            return {
+                "genes": genes,
+                "geneToIdx": {g: i for i, g in enumerate(genes)},
+                "cells": ["C0", "C1"],
+                "cellToIdx": {"C0": 0, "C1": 1},
+                "rankPct": rank_pct,
+                "top10Mat": (rank_pct >= 0.90).astype(np.float32),
+                "testedHpos": {"HP:0001250"},
+                "hpoPositiveCells": {"HP:0001250": np.array([0], dtype=np.int32)},
+                "hpoTopCell": {"HP:0001250": (0, "C0", 1e-5)},
+            }
+
+        atlas_map = {
+            "DescartesHuman": _make_atlas("GENE_DH_ONLY", {
+                "GENE1": 0.90, "GENE2": 0.80, "GENE3": 0.30, "GENE4": 0.20, "GENE_DH_ONLY": 0.99,
+            }),
+            "HumanCellLandscape": _make_atlas(None, {
+                "GENE1": 0.85, "GENE2": 0.75, "GENE3": 0.35, "GENE4": 0.25,
+            }),
+            "CellWeaver_scBaseCount": _make_atlas("GENE_CW_ONLY", {
+                "GENE1": 0.40, "GENE2": 0.30, "GENE3": 0.70, "GENE4": 0.80, "GENE_CW_ONLY": 0.01,
+            }),
+        }
+        hpo_clin = {
+            "HP:0001250": {
+                "label": "Seizure",
+                "branchId": "HP:0000707",
+                "branchLabel": "Abnormality of the nervous system",
+            }
+        }
+        # Include Primary_Positive, Primary_Null, Primary_Comparator_Favored (non-positive),
+        # Unadjudicated_Direction_Unclear (excluded), and atlas-only genes
+        ctgov_fixture = {
+            "funnel": {"candidateTrials": 7, "mappedAdjudicatedTrials": 6},
+            "rejectionLedger": {"composite_scale": 0},
+            "trials": [
+                {
+                    "nctId": "NCT00000001", "decade": "2010s",
+                    "otLinks": [{"canonicalDrugId": "CHEMBL1", "targetSymbol": "GENE1"}],
+                    "primaryOutcomes": [{"mappingStatus": "mapped_single_hpo", "hpoId": "HP:0001250", "primaryEndpointOutcome": "Primary_Positive"}],
+                },
+                {
+                    "nctId": "NCT00000002", "decade": "2010s",
+                    "otLinks": [{"canonicalDrugId": "CHEMBL2", "targetSymbol": "GENE2"}],
+                    "primaryOutcomes": [{"mappingStatus": "mapped_single_hpo", "hpoId": "HP:0001250", "primaryEndpointOutcome": "Primary_Positive"}],
+                },
+                {
+                    "nctId": "NCT00000003", "decade": "2010s",
+                    "otLinks": [{"canonicalDrugId": "CHEMBL3", "targetSymbol": "GENE3"}],
+                    "primaryOutcomes": [{"mappingStatus": "mapped_single_hpo", "hpoId": "HP:0001250", "primaryEndpointOutcome": "Primary_Null"}],
+                },
+                {
+                    "nctId": "NCT00000004", "decade": "2010s",
+                    "otLinks": [{"canonicalDrugId": "CHEMBL4", "targetSymbol": "GENE4"}],
+                    "primaryOutcomes": [{"mappingStatus": "mapped_single_hpo", "hpoId": "HP:0001250", "primaryEndpointOutcome": "Primary_Comparator_Favored"}],
+                },
+                {
+                    "nctId": "NCT00000005", "decade": "2010s",
+                    "otLinks": [{"canonicalDrugId": "CHEMBL5", "targetSymbol": "GENE1"}],
+                    "primaryOutcomes": [{"mappingStatus": "mapped_single_hpo", "hpoId": "HP:0001250", "primaryEndpointOutcome": "Unadjudicated_Direction_Unclear"}],
+                },
+                {
+                    "nctId": "NCT00000006", "decade": "2010s",
+                    "otLinks": [{"canonicalDrugId": "CHEMBL6", "targetSymbol": "GENE_DH_ONLY"}],
+                    "primaryOutcomes": [{"mappingStatus": "mapped_single_hpo", "hpoId": "HP:0001250", "primaryEndpointOutcome": "Primary_Positive"}],
+                },
+                {
+                    "nctId": "NCT00000007", "decade": "2010s",
+                    "otLinks": [{"canonicalDrugId": "CHEMBL7", "targetSymbol": "GENE_CW_ONLY"}],
+                    "primaryOutcomes": [{"mappingStatus": "mapped_single_hpo", "hpoId": "HP:0001250", "primaryEndpointOutcome": "Primary_Positive"}],
+                },
+            ],
+        }
+        canon_dt = {f"CHEMBL{i}": "Small molecule" for i in range(1, 8)}
+        out = mb.evaluate_ctgov_endpoints(ctgov_fixture, atlas_map, {}, hpo_clin, canon_dt, n_perms=50)
+
+        # Primary_Comparator_Favored enters arm0 and is transparently tracked;
+        # Unadjudicated_Direction_Unclear is excluded and NEVER enters Primary_Positive
+        self.assertEqual(out["deduplicatedAdjudicatedUnits"], 6)
+        self.assertEqual(out["comparatorFavoredUnits"], 1)
+        self.assertEqual(out["arm0SubtypeCounts"].get("Primary_Comparator_Favored"), 1)
+        self.assertEqual(out["excludedDirectionUnclearOnlyUnits"], 1)
+        self.assertEqual(out["excludedUnadjudicatedOnlyUnits"], 1)
+
+        # Full per-atlas unit counts differ (DH=5, HCL=4, CW=5)
+        self.assertEqual(out["atlases"]["DescartesHuman"]["evaluatedNonCircularUnits"], 5)
+        self.assertEqual(out["atlases"]["HumanCellLandscape"]["evaluatedNonCircularUnits"], 4)
+        self.assertEqual(out["atlases"]["CellWeaver_scBaseCount"]["evaluatedNonCircularUnits"], 5)
+
+        # Common support MUST restrict all 3 atlases to exact 4-unit intersection!
+        cs = out["commonSupport"]
+        self.assertEqual(cs["commonUnitCount"], 4)
+        self.assertEqual(cs["perAtlasEvaluableUnitCounts"], {
+            "DescartesHuman": 5,
+            "HumanCellLandscape": 4,
+            "CellWeaver_scBaseCount": 5,
+        })
+        for atlas in mb.ATLASES:
+            a_cs = cs["atlases"][atlas]
+            self.assertEqual(a_cs["commonUnitCount"], 4)
+            self.assertEqual(a_cs["rawUnmatched"]["nArm1"], 2)
+            self.assertEqual(a_cs["rawUnmatched"]["nArm0"], 2)
+            self.assertEqual(a_cs["matchedModalityDecade"]["overlap"]["retainedArm1"], 2)
+            self.assertEqual(a_cs["matchedModalityDecade"]["overlap"]["retainedArm0"], 2)
+            self.assertEqual(a_cs["matchedModalityDecadeBranch"]["overlap"]["retainedArm1"], 2)
+            self.assertEqual(a_cs["matchedModalityDecadeBranch"]["overlap"]["retainedArm0"], 2)
+
+        # DH (+0.60) and HCL (+0.50) positive, CW (-0.40) negative -> mixed signs summary
+        self.assertAlmostEqual(cs["atlases"]["DescartesHuman"]["rawUnmatched"]["meanDiff"], 0.60, places=4)
+        self.assertAlmostEqual(cs["atlases"]["HumanCellLandscape"]["rawUnmatched"]["meanDiff"], 0.50, places=4)
+        self.assertAlmostEqual(cs["atlases"]["CellWeaver_scBaseCount"]["rawUnmatched"]["meanDiff"], -0.40, places=4)
+        sa = cs["signAgreement"]["rawUnmatched"]
+        self.assertFalse(sa["allThreeAgree"])
+        self.assertEqual(sa["positiveCount"], 2)
+        self.assertEqual(sa["negativeCount"], 1)
+
+        # Direct test of build_common_support_summary for Pillar 4 arm labels
+        p4_rows = {
+            "DescartesHuman": [
+                {"moleculeId": "M1", "targetGene": "G1", "hpoId": "HP:0001250", "arm": "Approved", "drugType": "Small molecule", "decade": "2010s", "hpoBranch": "Nervous", "meanSpecificityPct": 0.80, "topCellTopDecile": True},
+                {"moleculeId": "M2", "targetGene": "G2", "hpoId": "HP:0001250", "arm": "Efficacy_Futility", "drugType": "Small molecule", "decade": "2010s", "hpoBranch": "Nervous", "meanSpecificityPct": 0.40, "topCellTopDecile": False},
+                {"moleculeId": "M_EXTRA", "targetGene": "G3", "hpoId": "HP:0001250", "arm": "Approved", "drugType": "Small molecule", "decade": "2010s", "hpoBranch": "Nervous", "meanSpecificityPct": 0.05, "topCellTopDecile": False},
+            ],
+            "HumanCellLandscape": [
+                {"moleculeId": "M1", "targetGene": "G1", "hpoId": "HP:0001250", "arm": "Approved", "drugType": "Small molecule", "decade": "2010s", "hpoBranch": "Nervous", "meanSpecificityPct": 0.70, "topCellTopDecile": True},
+                {"moleculeId": "M2", "targetGene": "G2", "hpoId": "HP:0001250", "arm": "Efficacy_Futility", "drugType": "Small molecule", "decade": "2010s", "hpoBranch": "Nervous", "meanSpecificityPct": 0.50, "topCellTopDecile": False},
+            ],
+            "CellWeaver_scBaseCount": [
+                {"moleculeId": "M1", "targetGene": "G1", "hpoId": "HP:0001250", "arm": "Approved", "drugType": "Small molecule", "decade": "2010s", "hpoBranch": "Nervous", "meanSpecificityPct": 0.65, "topCellTopDecile": True},
+                {"moleculeId": "M2", "targetGene": "G2", "hpoId": "HP:0001250", "arm": "Efficacy_Futility", "drugType": "Small molecule", "decade": "2010s", "hpoBranch": "Nervous", "meanSpecificityPct": 0.45, "topCellTopDecile": False},
+            ],
+        }
+        p4_cs = mb.build_common_support_summary(
+            p4_rows, arm1_val="Approved", arm0_val="Efficacy_Futility", seed_perm=101, seed_boot=102, n_perms=50
+        )
+        self.assertEqual(p4_cs["commonUnitCount"], 2)
+        self.assertTrue(p4_cs["signAgreement"]["matchedModalityDecadeBranch"]["allThreeAgree"])
+        self.assertEqual(p4_cs["signAgreement"]["matchedModalityDecadeBranch"]["positiveCount"], 3)
 
     def test_published_artifact_if_present_meets_contract(self) -> None:
         artifact = ROOT / "frontend/src/data/evidence/mechanisticBenchmark.json"
@@ -305,7 +454,10 @@ class TestCtgovIngestionAndOutputContract(unittest.TestCase):
             self.assertLessEqual(oc["medianAbsEstimateDiff"], 1e-10)
         self.assertEqual(data["pillar2MechanismPartition"]["totalAssessments"], 86)
         self.assertEqual(len(data["pillar3CrossAtlasTransfer"]["pairs"]), 9)
+        self.assertIn("commonSupport", data["pillar4MatchedOutcomes"])
         self.assertIn(data["pillar5Endpoints"]["ctgov"]["status"], ("awaiting_fetch", "evaluated"))
+        if data["pillar5Endpoints"]["ctgov"]["status"] == "evaluated":
+            self.assertIn("commonSupport", data["pillar5Endpoints"]["ctgov"])
 
 
 if __name__ == "__main__":

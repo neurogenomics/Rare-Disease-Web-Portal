@@ -21,6 +21,7 @@ const EvidenceWorkbench = lazy(() => import('./pages/EvidenceWorkbench'));
 const PriorityCensus = lazy(() => import('./pages/PriorityCensus'));
 const DiscoveryPage = lazy(() => import('./pages/DiscoveryPage'));
 const BenchmarkPage = lazy(() => import('./pages/BenchmarkPage'));
+const PrioritisationPage = lazy(() => import('./pages/PrioritisationPage'));
 
 /* eslint-disable react/prop-types */
 function ExplorerRoute({ Page }) {
@@ -59,6 +60,7 @@ function App() {
                 <Route path="/evidence" element={<EvidenceWorkbench />} />
                 <Route path="/prioritize/census" element={<PriorityCensus />} />
                 <Route path="/discover" element={<DiscoveryPage />} />
+                <Route path="/prioritize" element={<PrioritisationPage />} />
                 <Route path="/gene-therapy" element={<EvidenceWorkbench initialTab="modalities" />} />
                 <Route path="/approved-therapies" element={<EvidenceWorkbench initialTab="therapies" />} />
                 <Route path="/variants" element={<EvidenceWorkbench initialTab="variants" />} />

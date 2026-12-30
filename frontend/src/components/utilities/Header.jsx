@@ -17,6 +17,7 @@ const KEY_TO_PATH = {
     "gene-browser": "/gene-browser",
     census: "/prioritize/census",
     discover: "/discover",
+    prioritize: "/prioritize",
     benchmark: "/benchmark",
     "approved-therapies": "/evidence",
     variants: "/evidence?tab=variants",
@@ -42,6 +43,7 @@ const MENU_ITEMS = [
         ],
     },
     { key: "discover", label: "Discovery" },
+    { key: "prioritize", label: "Prioritise" },
     { key: "benchmark", label: "Benchmark" },
     {
         key: "evidence",
@@ -68,6 +70,7 @@ function inferActiveKey(pathname, search) {
     if (pathname.startsWith("/severity")) return "severity";
     if (pathname.startsWith("/prioritize/census")) return "census";
     if (pathname.startsWith("/discover")) return "discover";
+    if (pathname.startsWith("/prioritize")) return "prioritize";
     if (pathname.startsWith("/benchmark")) return "benchmark";
     if (pathname.startsWith("/approved-therapies")) return "approved-therapies";
     if (pathname.startsWith("/variants")) return "variants";

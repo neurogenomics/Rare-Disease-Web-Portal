@@ -20,9 +20,13 @@ import {
   getPillar3CoverageRows,
   getCrossAtlasPair,
   getPillar3MatrixCells,
+  getPillar4CommonSupportMeta,
   getPillar4ForestRows,
+  getPillar4FullVsCommonComparison,
   getPillar4BalanceSummary,
   validateCtgovFunnelLedger,
+  getPillar5bDirectionalityAudit,
+  getPillar5bCommonSupportMeta,
   getPillar5bForestRows,
   getPillar5aMultiEndpointData,
   mechanisticToCsv,
@@ -40,7 +44,9 @@ test('executive 5-pillar takeaway strip reflects live data across all 5 pillars 
   assert.match(takeaways[1].headline, /Class I ≫ II/);
   assert.match(takeaways[2].detail, /816\/1,226/);
   assert.match(takeaways[3].headline, /SMD 1\.52–1\.60 → 0\.000/);
-  assert.match(takeaways[4].headline, /648 CT\.gov Units/);
+  assert.match(takeaways[3].detail, /4,143-unit common support/);
+  assert.match(takeaways[4].headline, /566 CT\.gov v2 Units/);
+  assert.match(takeaways[4].detail, /327-unit common support/);
   assert.match(takeaways[4].detail, /n=2/);
 });
 
@@ -139,10 +145,26 @@ test('Pillar 3 exposes 3x3 cross-atlas transfer matrix, coverage badges, metric 
   assert.ok(cwSelf.hubnessNull.topLineageTopDecileOR > 1.2);
 });
 
-test('Pillar 4 exposes Raw, 2-way, and 3-way matched estimates and SMD 1.52-1.61 -> 0.000 balance', () => {
+test('Pillar 4 exposes Raw, 2-way, and 3-way matched estimates, SMD 1.52-1.61 -> 0.000 balance, and 4,143-unit commonSupport', () => {
   const forest = getPillar4ForestRows(mechData);
   assert.equal(forest.length, 9);
   assert.deepEqual(forest.slice(0, 3).map(r => r.tier), ['raw', 'matched2', 'matched3']);
+
+  const csMeta = getPillar4CommonSupportMeta(mechData);
+  assert.equal(csMeta.commonUnitCount, 4143);
+  assert.equal(csMeta.commonArmCounts.Approved, 3730);
+  assert.equal(csMeta.commonArmCounts.Efficacy_Futility, 413);
+
+  const csForest = getPillar4ForestRows(mechData, { commonSupport: true });
+  assert.equal(csForest.length, 9);
+  assert.ok(csForest.every(r => r.id.startsWith('cs:')));
+
+  const cmp = getPillar4FullVsCommonComparison(mechData);
+  assert.equal(cmp.length, 3);
+  const hclCmp = cmp.find(c => c.atlasId === 'HumanCellLandscape');
+  const cwCmp = cmp.find(c => c.atlasId === 'CellWeaver_scBaseCount');
+  assert.ok(hclCmp.fullDiff > 0.05 && hclCmp.commonDiff < 0.035);
+  assert.ok(cwCmp.commonDiff < -0.02);
 
   const balance = getPillar4BalanceSummary(mechData);
   assert.equal(balance.length, 3);
@@ -153,7 +175,7 @@ test('Pillar 4 exposes Raw, 2-way, and 3-way matched estimates and SMD 1.52-1.61
   }
 });
 
-test('Pillar 5 validates exact CT.gov funnel ledger sum and preserves non-collapsed curated multi-endpoint outcomes', () => {
+test('Pillar 5 validates exact CT.gov v2 funnel, directionality transition, 327-unit commonSupport, and curated multi-endpoint outcomes', () => {
   const ledger = validateCtgovFunnelLedger(mechData.pillar5Endpoints.ctgov);
   assert.equal(ledger.valid, true);
   assert.equal(ledger.candidateNcts, 26854);
@@ -162,7 +184,24 @@ test('Pillar 5 validates exact CT.gov funnel ledger sum and preserves non-collap
   assert.equal(ledger.mappedSingleHpo, 2075);
   assert.equal(ledger.rejectedSum, 15834);
   assert.equal(ledger.partitionSum, 17909);
-  assert.equal(ledger.deduplicatedAdjudicatedUnits, 648);
+  assert.equal(ledger.deduplicatedAdjudicatedUnits, 566);
+
+  const audit = getPillar5bDirectionalityAudit(mechData);
+  assert.equal(audit.allPrimary.v1PrimaryPositiveTotal, 1837);
+  assert.equal(audit.allPrimary.v2PrimaryPositive, 663);
+  assert.equal(audit.allPrimary.v2PrimaryComparatorFavoredFromV1Pos, 33);
+  assert.equal(audit.allPrimary.v2PrimaryComparatorFavoredTotal, 46);
+  assert.equal(audit.allPrimary.v2ComparatorFavoredWithNullArm, 13);
+  assert.equal(audit.allPrimary.v2UnadjudicatedDirectionUnclearFromV1Pos, 1141);
+
+  const p5CsMeta = getPillar5bCommonSupportMeta(mechData);
+  assert.equal(p5CsMeta.commonUnitCount, 327);
+  assert.equal(p5CsMeta.commonArmCounts.Primary_Positive, 152);
+  assert.equal(p5CsMeta.commonArmCounts.Primary_Null, 175);
+
+  const p5bCsForest = getPillar5bForestRows(mechData, { commonSupport: true });
+  assert.equal(p5bCsForest.length, 9);
+  assert.ok(p5bCsForest.every(r => r.id.startsWith('cs:')));
 
   // Tampered ledger must fail exact-sum validation
   const badLedger = validateCtgovFunnelLedger({

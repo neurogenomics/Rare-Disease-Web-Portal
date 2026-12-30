@@ -400,3 +400,10 @@ docs/research-recovery.md
 
 # Rebuild locally from frozen external inputs.
 frontend/public/data/priority/
+data/evidence/published/prioritisation.ndjson.gz
+frontend/src/data/evidence/prioritisationFramework.json
+
+# Local agent coordination notes (never commit).
+REVIEW-FROM-CODEX.md
+CODEX-COORDINATION.local
+GEMINI-COORDINATION.local

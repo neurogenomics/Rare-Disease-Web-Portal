@@ -281,6 +281,120 @@ SCHEMAS = {
         }),
         'provenance': obj(['hpoTermsSha256', 'hpoVersion', 'curatedEvidenceSha256', 'endpointEvidenceSha256', 'atlasSources']),
     }),
+    'prioritisationFramework.json': obj([
+        'metadata', 'actions', 'unmetNeed', 'developmentConcepts',
+        'researchAndTechUnlock', 'falsificationScorecard', 'ablationBenchmark', 'pilotDossiers',
+    ], {
+        'metadata': obj([
+            'schemaVersion', 'generatedAt', 'architectureDocPath', 'architectureCommit',
+            'inputHashes', 'publishedArchive', 'counts', 'epistemicNotices', 'limitations',
+        ], {
+            'schemaVersion': STRING,
+            'generatedAt': STRING,
+            'architectureDocPath': STRING,
+            'architectureCommit': STRING,
+            'publishedArchive': obj(['path', 'sha256', 'bytes', 'uncompressedBytes', 'shardCount'], {
+                'path': STRING,
+                'sha256': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
+                'bytes': NONNEGATIVE,
+                'uncompressedBytes': NONNEGATIVE,
+                'shardCount': {'type': 'integer', 'minimum': 1},
+            }),
+            'counts': obj([
+                'totalStrata', 'diseaseLevelStrata', 'explicitSubStrata',
+                'totalInterventionConcepts', 'uniqueGenes', 'uniqueDiseases',
+                'canonicalActions', 'portalModalities', 'developmentConceptsShowcaseStrata',
+            ], {
+                'totalStrata': NONNEGATIVE,
+                'diseaseLevelStrata': NONNEGATIVE,
+                'explicitSubStrata': NONNEGATIVE,
+                'totalInterventionConcepts': NONNEGATIVE,
+                'uniqueGenes': NONNEGATIVE,
+                'uniqueDiseases': NONNEGATIVE,
+                'canonicalActions': {'const': 11},
+                'portalModalities': {'const': 22},
+                'developmentConceptsShowcaseStrata': NONNEGATIVE,
+            }),
+            'limitations': {'type': 'array', 'minItems': 1, 'items': STRING},
+        }),
+        'actions': {'type': 'array', 'minItems': 11, 'maxItems': 11, 'items': obj([
+            'actionId', 'label', 'direction', 'modalityIds', 'primaryModality', 'decidingEvidence', 'portfolioCounts',
+        ], {
+            'actionId': STRING,
+            'label': STRING,
+            'direction': STRING,
+            'modalityIds': {'type': 'array', 'minItems': 1, 'items': STRING},
+            'primaryModality': STRING,
+            'decidingEvidence': STRING,
+            'portfolioCounts': obj([
+                'reviewedStrata', 'directionSupported', 'directionContradicted',
+                'directionUnknown', 'directionConflict', 'directionNotApplicable',
+                'coreClaimsSupported', 'upperTailScrutinyFlagged', 'patientPercentDisclaimer',
+            ]),
+        })},
+        'unmetNeed': obj(['summary', 'topRepresentativeStrata'], {
+            'summary': obj([
+                'totalStrata', 'uniqueGenes', 'uniqueDiseases', 'bySeverityClass',
+                'byOnsetWindow', 'byApprovedCareStatus', 'byMechanism',
+                'severeNoApprovedCareCount', 'unassessedCoverageCount', 'protectedUltraRareCount',
+            ]),
+            'topRepresentativeStrata': {'type': 'array', 'minItems': 1},
+        }),
+        'developmentConcepts': {'type': 'array', 'minItems': 1, 'items': obj(['stratum', 'concepts'], {
+            'stratum': obj(['stratumId', 'diseaseId', 'gene', 'molecularMechanism', 'severityProfile', 'upperTailDosageHazard']),
+            'concepts': {'type': 'array', 'minItems': 11, 'maxItems': 11},
+        })},
+        'researchAndTechUnlock': obj(['voiQueue', 'techUnlocks'], {
+            'voiQueue': {'type': 'array', 'minItems': 1, 'items': obj([
+                'voiId', 'title', 'measurement', 'blockedAllStrataCount', 'blockedHighBurdenNoApprovedCareCount',
+            ])},
+            'techUnlocks': {'type': 'array', 'minItems': 1, 'items': obj([
+                'unlockId', 'title', 'description', 'qualifyingRule',
+                'unlockedSevereNoApprovedCareStrataCount', 'unlockedUniqueGenesCount', 'exampleGenes',
+            ])},
+        }),
+        'falsificationScorecard': obj([
+            'coreControlsTotal', 'coreControlsPassed', 'allCoreControlsPassed',
+            'paralogCheck', 'modalityAlignment', 'controls',
+        ], {
+            'coreControlsTotal': {'const': 14},
+            'coreControlsPassed': {'const': 14},
+            'allCoreControlsPassed': {'const': True},
+            'paralogCheck': obj(['control', 'scenario', 'passed', 'status', 'evidence']),
+            'modalityAlignment': obj(['jsModalityCount', 'frameworkModalityCount', 'exactMatch', 'missingFromFramework', 'extraInFramework'], {
+                'jsModalityCount': {'const': 22},
+                'frameworkModalityCount': {'const': 22},
+                'exactMatch': {'const': True},
+            }),
+            'controls': {'type': 'array', 'minItems': 14, 'maxItems': 14, 'items': obj([
+                'controlNumber', 'control', 'scenario', 'passed', 'status', 'evidence', 'failureModeBlocked',
+            ])},
+        }),
+        'ablationBenchmark': obj(['auditType', 'evaluationPanels', 'threeAtlasClassIVsClassIIEvidence', 'arms', 'honestCaveat'], {
+            'auditType': {'const': 'retrospective_out_of_sample_endpoint_audit_without_curated_notes'},
+            'evaluationPanels': obj([
+                'totalDirectObservations', 'directObservationsByOutcome',
+                'missingDiseaseIdCount', 'missingDiseaseIdBenefitCount',
+                'curatedAssessments', 'adversarialControls',
+            ], {
+                'totalDirectObservations': NONNEGATIVE,
+                'missingDiseaseIdCount': NONNEGATIVE,
+                'missingDiseaseIdBenefitCount': NONNEGATIVE,
+                'curatedAssessments': NONNEGATIVE,
+                'adversarialControls': {'const': 14},
+            }),
+            'arms': {'type': 'array', 'minItems': 5, 'maxItems': 5, 'items': obj([
+                'armId', 'label', 'evaluationMode', 'totalDirectObservations', 'missingDiseaseIdCount',
+                'targetMatched', 'targetAndPlatformMatched', 'directionSupportedMatched',
+                'directionSupportedBenefit', 'directionSupportedNonBenefit',
+                'allSixClaimsSupported', 'abstentionCount', 'abstentionRate',
+                'adverseOrNullDirectionMatches', 'adversarialControlsPassed', 'adversarialControlsTotal',
+                'wrongDirectionControlsCount',
+            ])},
+            'honestCaveat': STRING,
+        }),
+        'pilotDossiers': {'type': 'array', 'minItems': 1},
+    }),
 }
 PUBLIC_SCHEMAS = {
     'associations': obj(['_metadata', 'hpo_id', 'rows'], {'rows': {'type': 'array', 'items': ASSOCIATION}}),
@@ -300,6 +414,9 @@ PUBLIC_SCHEMAS = {
             'schemaVersion': {'const': 1},
             'kind': {'enum': ['discovery_genes', 'discovery_hpo_genes', 'discovery_expression']},
         }),
+    }),
+    'prioritisation': obj(['schemaVersion'], {
+        'schemaVersion': STRING,
     }),
 }
 
@@ -539,6 +656,8 @@ class Audit:
                        'mechanisticBenchmark Pillar 5a multiOutcomeAssessmentCount mismatch')
             self.counts['mechanisticLogoCases'] = len(mech['pillar1Logo']['atlases']['DescartesHuman']['cases'])
             self.counts['mechanisticCtgovAdjudicatedUnits'] = p5_ctgov['deduplicatedAdjudicatedUnits']
+        if 'prioritisationFramework.json' in data:
+            self.audit_prioritisation_framework(data['prioritisationFramework.json'])
         endpoints = data.get('endpointEvidence.json', {})
         endpoint_source_ids = {source['id'] for source in endpoints.get('sources', [])}
         self.check(len(endpoint_source_ids) == len(endpoints.get('sources', [])), 'Duplicate endpoint source IDs')
@@ -690,6 +809,8 @@ class Audit:
                 self.counts['reverseCellRows'] += len(value['rows'])
             elif role == 'discovery':
                 self.audit_discovery(path, value, panel)
+            elif role == 'prioritisation':
+                self.audit_prioritisation_public(path, value)
         for identifier, value in atlas['phenotypes'].items():
             if value['file']:
                 self.check((PUBLIC / value['file'].lstrip('/')).exists(), f'{identifier}: missing atlas file')
@@ -935,6 +1056,121 @@ class Audit:
                 self.counts['bundleUncompressedBytes'] += total_bytes
             except (OSError, ValueError, KeyError, TypeError) as error:
                 self.fail(f'{path.name}: bundle decode failed: {error}')
+
+    def audit_prioritisation_framework(self, pf):
+        counts = pf['metadata']['counts']
+        self.check(counts['totalStrata'] == counts['diseaseLevelStrata'] + counts['explicitSubStrata'],
+                   'prioritisationFramework: totalStrata != diseaseLevelStrata + explicitSubStrata')
+        self.check(counts['totalInterventionConcepts'] == counts['totalStrata'] * counts['canonicalActions'],
+                   'prioritisationFramework: totalInterventionConcepts != totalStrata * 11')
+        actions = pf['actions']
+        action_ids = [a['actionId'] for a in actions]
+        self.check(len(action_ids) == len(set(action_ids)) == 11,
+                   'prioritisationFramework: must have 11 unique canonical actions')
+        covered_modalities = {m for a in actions for m in a['modalityIds']}
+        self.check(len(covered_modalities) == 22,
+                   f'prioritisationFramework: actions cover {len(covered_modalities)} modalities instead of 22')
+        for a in actions:
+            pc = a['portfolioCounts']
+            part_sum = (pc['directionSupported'] + pc['directionContradicted'] + pc['directionUnknown']
+                        + pc['directionConflict'] + pc['directionNotApplicable'])
+            self.check(pc['reviewedStrata'] == counts['totalStrata'] == part_sum,
+                       f'prioritisationFramework: action {a["actionId"]} portfolioCounts do not partition totalStrata')
+        scorecard = pf['falsificationScorecard']
+        self.check(all(c['passed'] is True and c['status'] == 'PASS' for c in scorecard['controls']),
+                   'prioritisationFramework: not all 14 falsification controls passed')
+        self.check(scorecard['paralogCheck']['passed'] is True,
+                   'prioritisationFramework: SMN1/SMN2 paralog check failed')
+        self.check(scorecard['modalityAlignment']['missingFromFramework'] == []
+                   and scorecard['modalityAlignment']['extraInFramework'] == [],
+                   'prioritisationFramework: modalityAlignment mismatch')
+        ablation = pf['ablationBenchmark']
+        self.check(ablation.get('auditType') == 'retrospective_out_of_sample_endpoint_audit_without_curated_notes',
+                   'prioritisationFramework: ablationBenchmark must be honest out-of-sample retrospective audit')
+        arms_by_id = {arm['armId']: arm for arm in ablation['arms']}
+        for arm in ablation['arms']:
+            self.check('directBenefitRecoveryRate' not in arm,
+                       f'prioritisationFramework: arm {arm["armId"]} must not contain hardcoded directBenefitRecoveryRate')
+            self.check(arm['allSixClaimsSupported'] == 0,
+                       f'prioritisationFramework: arm {arm["armId"]} cannot claim all 6 claims supported automatically')
+        self.check('orthogonal_three_atlas' in arms_by_id, 'prioritisationFramework: missing orthogonal_three_atlas arm')
+        if 'orthogonal_three_atlas' in arms_by_id:
+            full_arm = arms_by_id['orthogonal_three_atlas']
+            self.check(full_arm['adversarialControlsPassed'] == 14 and full_arm['wrongDirectionControlsCount'] == 0,
+                       'prioritisationFramework: orthogonal_three_atlas arm failed adversarial/wrong-direction checks')
+            self.check(any(m.get('outcome') in ('harm', 'null') for m in full_arm.get('adverseOrNullDirectionMatches', [])),
+                       'prioritisationFramework: orthogonal_three_atlas must surface adverse/null direction matches')
+        tech_unlocks = pf['researchAndTechUnlock']['techUnlocks']
+        self.check(len(tech_unlocks) == 6, 'prioritisationFramework: expected 6 tech unlocks')
+        for tu in tech_unlocks:
+            self.check(tu['unlockedSevereNoApprovedCareStrataCount'] > 0 and tu['unlockedUniqueGenesCount'] > 0,
+                       f'prioritisationFramework: tech unlock {tu["unlockId"]} has non-positive counts')
+        dev = pf['developmentConcepts']
+        self.check(len(dev) == counts['developmentConceptsShowcaseStrata'],
+                   'prioritisationFramework: developmentConcepts length differs from metadata count')
+        valid_claim_statuses = {'supported', 'contradicted', 'unknown', 'conflict', 'not_applicable'}
+        required_claims = {'mechanism', 'direction_dosage', 'stage_window', 'exposure_delivery', 'endpoint_measurability', 'incremental_value'}
+        for entry in dev:
+            concept_actions = [c['therapeuticAction'] for c in entry['concepts']]
+            self.check(set(concept_actions) == set(action_ids),
+                       f'prioritisationFramework: {entry["stratum"]["stratumId"]} concepts do not cover all 11 actions')
+            for c in entry['concepts']:
+                claims = c.get('claims', {})
+                self.check(set(claims.keys()) == required_claims,
+                           f'prioritisationFramework: {c.get("conceptId")} missing 6-claim keys')
+                for ck, cv in claims.items():
+                    self.check(cv.get('status') in valid_claim_statuses,
+                               f'prioritisationFramework: invalid claim status {cv.get("status")} on {ck}')
+        self.counts['prioritisationTotalStrata'] = counts['totalStrata']
+        self.counts['prioritisationShowcaseStrata'] = len(dev)
+        self.counts['prioritisationFalsificationPassed'] = scorecard['coreControlsPassed']
+        archive_meta = pf['metadata']['publishedArchive']
+        archive_path = ROOT / archive_meta['path']
+        self.check(archive_path.exists(), f'prioritisationFramework: missing published archive {archive_meta["path"]}')
+        if archive_path.exists():
+            packed = archive_path.read_bytes()
+            self.check(len(packed) == archive_meta['bytes'], 'prioritisation.ndjson.gz: compressed byte count mismatch')
+            self.check(hashlib.sha256(packed).hexdigest() == archive_meta['sha256'], 'prioritisation.ndjson.gz: compressed SHA256 mismatch')
+            seen, total_bytes = set(), 0
+            try:
+                with gzip.open(archive_path, 'rt', encoding='utf-8') as stream:
+                    for line in stream:
+                        if not line.strip():
+                            continue
+                        rec = json.loads(line)
+                        name = rec['path']
+                        self.check(bool(re.fullmatch(r'prioritisation/[A-Za-z0-9_:.-]+\.json', name)),
+                                   f'prioritisation.ndjson.gz: unsafe path {name}')
+                        self.check(name not in seen, f'prioritisation.ndjson.gz: duplicate path {name}')
+                        seen.add(name)
+                        content = rec['content'].encode('utf-8')
+                        total_bytes += len(content)
+                        self.check(hashlib.sha256(content).hexdigest() == rec['sha256'],
+                                   f'{name}: prioritisation content SHA256 mismatch')
+                        public_path = PUBLIC / 'data/evidence' / name
+                        self.check(public_path.exists() and public_path.read_bytes() == content,
+                                   f'{name}: prioritisation archive/public bytes differ')
+                public_names = {p.relative_to(PUBLIC / 'data/evidence').as_posix()
+                                for p in (PUBLIC / 'data/evidence/prioritisation').glob('*.json')}
+                self.check(seen == public_names, 'prioritisation.ndjson.gz: archive/public file sets differ')
+                self.check(len(seen) == archive_meta['shardCount'], 'prioritisation.ndjson.gz: shardCount mismatch')
+                self.check(total_bytes == archive_meta['uncompressedBytes'], 'prioritisation.ndjson.gz: uncompressedBytes mismatch')
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                self.fail(f'prioritisation.ndjson.gz: decode failed: {error}')
+
+    def audit_prioritisation_public(self, path, value):
+        if path.name == 'index.json':
+            self.check(len(value.get('rows', [])) == value.get('totalStrata'),
+                       'prioritisation/index.json: rows length != totalStrata')
+        elif path.name == 'unmet_need.json':
+            self.check(len(value.get('strata', [])) == value.get('summary', {}).get('totalStrata'),
+                       'prioritisation/unmet_need.json: strata length != totalStrata')
+        elif path.name == 'research_priorities.json':
+            self.check(len(value.get('voiQueue', [])) == 6 and len(value.get('techUnlocks', [])) == 6,
+                       'prioritisation/research_priorities.json: expected 6 VOI and 6 techUnlocks')
+        elif path.name.startswith('shard_'):
+            self.check(len(value.get('entries', [])) == value.get('count'),
+                       f'{path.name}: entries length != count')
 
     def audit_discovery(self, path, value, panel):
         meta = value['metadata']

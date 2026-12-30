@@ -37,9 +37,10 @@ DEFAULT_OT_DIR = Path(
 DEFAULT_CURATED_TRIALS = ROOT / "data/evidence/published/trials.ndjson.gz"
 DEFAULT_HPO_TERMS = ROOT / "frontend/src/data/evidence/hpoTerms.json"
 DEFAULT_OUT_DIR = ROOT / "data/evidence/raw/ctgov-endpoints"
+DEFAULT_V2_OUT_DIR = ROOT / "data/evidence/raw/ctgov-endpoints-v2"
 
 CTGOV_API_BASE = "https://clinicaltrials.gov/api/v2/studies"
-SCHEMA_VERSION = "ctgov-primary-endpoints/1.0.0"
+SCHEMA_VERSION = "ctgov-primary-endpoints/2.0.0"
 
 CTGOV_FIELDS = ",".join([
     "protocolSection.identificationModule.nctId",
@@ -51,6 +52,7 @@ CTGOV_FIELDS = ",".join([
     "protocolSection.designModule.studyType",
     "protocolSection.designModule.phases",
     "protocolSection.designModule.designInfo",
+    "protocolSection.armsInterventionsModule",
     "hasResults",
     "resultsSection.outcomeMeasuresModule",
 ])
@@ -1363,17 +1365,913 @@ _NI_OR_EQ_TYPES = frozenset({
     "EQUIVALENCE",
 })
 
+_COMPARATOR_ARM_TYPES = frozenset({
+    "PLACEBO_COMPARATOR",
+    "ACTIVE_COMPARATOR",
+    "NO_INTERVENTION",
+    "SHAM_COMPARATOR",
+})
 
-def adjudicate_analysis(
+_CONTROL_PHRASE_RE = re.compile(
+    r"\b(?:"
+    r"placebo|vehicle|sham|saline|sugar\s+pill|"
+    r"no\s+(?:treatment|intervention|drug|therapy|medication|study\s+drug)|"
+    r"untreated|observation(?:al)?\s+only|wait[- ]?list|"
+    r"usual\s+care|standard\s+of\s+care|\bsoc\b|best\s+supportive\s+care|\bbsc\b|"
+    r"routine\s+care|supportive\s+care|diet\s+alone|background\s+therapy\s+alone|"
+    r"matched\s+control|control\s+(?:group|arm)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_GENERIC_ARM_TOKENS = frozenset({
+    "placebo", "vehicle", "sham", "saline", "sugar", "pill", "pills",
+    "no", "treatment", "intervention", "drug", "therapy", "medication", "study",
+    "untreated", "observation", "observational", "only", "alone", "wait", "list", "waitlist",
+    "usual", "standard", "of", "care", "soc", "best", "supportive", "bsc", "routine",
+    "diet", "background", "matched", "matching", "control", "controls",
+    "group", "arm", "cohort", "part", "period", "phase", "stage", "pool", "pooled",
+    "combined", "total", "all", "overall", "double", "single", "blind", "blinded", "db", "ol",
+    "pap", "itt", "mitt", "pp", "fas", "oral", "iv", "sc", "im", "subcutaneous",
+    "intravenous", "intranasal", "inhaled", "topical", "transdermal", "intrathecal",
+    "ophthalmic", "sublingual", "buccal", "capsule", "capsules", "tablet", "tablets",
+    "film", "gel", "cream", "patch", "spray", "drops", "solution", "suspension",
+    "injection", "infusion", "qd", "bid", "tid", "qid", "qw", "q2w", "q4w", "qwk",
+    "daily", "weekly", "monthly", "once", "twice", "mg", "mcg", "ug", "ml", "g", "kg", "iu",
+    "dose", "doses", "dosing", "low", "high", "fixed", "flexible", "titrated",
+    "week", "weeks", "wk", "wks", "month", "months", "mo", "mos", "day", "days", "year", "years",
+    "to", "for", "in", "on", "with", "plus", "and", "or", "by", "then", "followed", "from",
+    "a", "b", "c", "d", "e", "f", "i", "ii", "iii", "iv", "v", "1", "2", "3", "4", "5", "6",
+})
+
+_GENERIC_ARM_TITLE_RE = re.compile(
+    r"^(?:arm|group|cohort|treatment|sequence|regimen|part|stratum)\s*[a-z0-9\-]+$",
+    re.IGNORECASE,
+)
+
+# Explicit description/title polarity cues
+_DESC_HIGHER_BETTER_RE = re.compile(
+    r"(?:higher\s+(?:values?|scores?|numbers?|results?|percentages?|counts?|levels?|changes?(?:\s+in\s+[a-z ]{1,30})?)\s+"
+    r"(?:(?:is\s+indicative\s+of|are\s+indicative\s+of|indicate|indicates|represent|represents|mean|means|reflect|reflects|correspond\s+to|signify|denote)\s+"
+    r"(?:a\s+)?(?:better|greater\s+(?:improvement|benefit|relief|efficacy|function|response|decrease\s+in\s+pain|reduction\s+in\s+pain|change\s+in\s+pain)|"
+    r"more\s+favorable|improved|favorable|less\s+(?:pain|severity|disability|symptom))|(?:is|was|are)\s+(?:better|more\s+favorable|favorable))"
+    r"|(?:a\s+)?(?:larger|higher|greater|more\s+positive)\s+(?:[a-z0-9\-]+\s+){0,3}(?:value|score|number|change|spid|pid)\s+"
+    r"(?:is|was|are)\s+(?:better|favorable|indicative\s+of\s+(?:improvement|greater\s+pain\s+relief|greater\s+relief|benefit))"
+    r"|positive\s+(?:change|values?|differences?|scores?)\s+(?:from\s+baseline\s+)?"
+    r"(?:is\s+indicative\s+of|are\s+indicative\s+of|indicate|indicates|represent|represents|mean|means|reflect|reflects)\s+(?:a\s+)?(?:better|improvement|benefit|favorable|pain\s+relief)"
+    r"|lower\s+(?:values?|scores?|numbers?|results?)\s+"
+    r"(?:is\s+indicative\s+of|indicate|indicates|represent|represents|mean|means|reflect|reflects|correspond\s+to|signify|denote)\s+"
+    r"(?:a\s+)?(?:worse|poorer|greater\s+(?:severity|disability|impairment)|more\s+severe)"
+    r"|\(least\s+pain\s+relief\)\s+to\s+[\d\.\-\+]+\s*\(highest\s+pain\s+relief\))",
+    re.IGNORECASE,
+)
+
+_DESC_LOWER_BETTER_RE = re.compile(
+    r"(?:higher\s+(?:values?|scores?|numbers?|results?|percentages?|counts?|levels?)\s+"
+    r"(?:is\s+indicative\s+of|are\s+indicative\s+of|indicate|indicates|represent|represents|mean|means|reflect|reflects|correspond\s+to|signify|denote)\s+"
+    r"(?:a\s+)?(?:worse|poorer|greater\s+(?:severity|pain|disability|impairment|disease\s+activity)|"
+    r"more\s+severe|unfavorable)"
+    r"|(?:a\s+)?(?:smaller|lower|more\s+negative)\s+(?:[a-z0-9\-]+\s+){0,3}(?:value|score|number|change|spid|pid)\s*(?:\([^)]{1,35}\)\s*)?"
+    r"(?:is|was|are)\s+(?:better|favorable|indicative\s+of\s+(?:improvement|greater\s+pain\s+relief|greater\s+relief|benefit))"
+    r"|lower\s+(?:values?|scores?|numbers?|results?)\s+"
+    r"(?:is\s+indicative\s+of|indicate|indicates|represent|represents|mean|means|reflect|reflects|correspond\s+to|signify|denote)\s+"
+    r"(?:a\s+)?(?:better|improvement|less\s+(?:pain|severity|disability|symptom)|favorable|benefit)"
+    r"|negative\s+(?:change|values?|differences?|scores?)\s+(?:from\s+baseline\s+)?"
+    r"(?:is\s+indicative\s+of|are\s+indicative\s+of|indicate|indicates|represent|represents|mean|means|reflect|reflects)\s+(?:a\s+)?(?:better|improvement|benefit|reduction\s+in\s+(?:pain|symptom|severity|score)|favorable))",
+    re.IGNORECASE,
+)
+
+_TIME_TO_GOOD_EVENT_RE = re.compile(
+    r"\btime\s+to\s+(?:first\s+|complete\s+|sustained\s+|confirmed\s+)?(?:"
+    r"recovery|resolution|remission|relief|pain\s+relief|response|healing|"
+    r"normalization|discharge|improvement|cure|weaning|extubation|defervescence|"
+    r"cessation\s+of\s+(?:bleeding|pain|seizure|fever|diarrhea)|"
+    r"symptom\s+(?:resolution|relief|improvement|disappearance)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_TIME_TO_BAD_EVENT_RE = re.compile(
+    r"\btime\s+to\s+(?:first\s+|next\s+|any\s+|confirmed\s+|adjudicated\s+)?(?:"
+    r"death|mortality|progression|disease\s+progression|relapse|recurrence|"
+    r"worsening|clinical\s+worsening|deterioration|exacerbation|attack|attacks|"
+    r"seizure|seizures|bleeding|bleed|fracture|hospitalization|event|failure|"
+    r"treatment\s+failure|rescue|discontinuation|mace|vte|thrombosis|stroke|"
+    r"myocardial\s+infarction|need\s+for\s+(?:rescue|transfusion|intervention)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_PAIN_NEGATIVE_POLARITY_RE = re.compile(
+    r"\b(?:insufficient\s+pain\s+relief|inadequate\s+pain\s+relief|need\s+for\s+rescue|use\s+of\s+rescue)\b",
+    re.IGNORECASE,
+)
+
+_PAIN_RELIEF_POSITIVE_RE = re.compile(
+    r"\b(?:totpar\d*|topar\d*|sprid\d*)\b|"
+    r"\b(?:total|complete|meaningful|sustained)\s+pain\s+relief\b|"
+    r"\bsum\s+of\s+pain\s+relief\b|"
+    r"\bpain\s+freedom\b|\bfree\s+(?:of|from)\s+pain\b",
+    re.IGNORECASE,
+)
+
+_SPID_OR_PID_RE = re.compile(
+    r"\b(?:spid\d*|pid\d*)\b|"
+    r"\bsum(?:med)?\s+(?:of\s+)?(?:the\s+)?(?:time[- ]weighted\s+)?pain\s+intensity\s+difference|"
+    r"\bpain\s+intensity\s+difference\b",
+    re.IGNORECASE,
+)
+
+_FALL_IN_HIGHER_BETTER_RE = re.compile(
+    r"\b(?:fall|drop|decline|loss)\s+in\s+(?:forced\s+expiratory\s+volume|\bfev\s*1\b|forced\s+vital\s+capacity|\bfvc\b|"
+    r"left\s+ventricular\s+ejection\s+fraction|\blvef\b|bone\s+mineral\s+density|\bbmd\b|h(?:a)?emoglobin|platelet|egfr|gfr)\b",
+    re.IGNORECASE,
+)
+
+_WEIGHT_LOSS_CONTEXT_RE = re.compile(
+    r"\b(?:obesity|obese|overweight|weight\s+loss|weight\s+reduction|weight\s+management|bmi|body\s+mass\s+index|"
+    r"type\s+2\s+diabetes|t2dm|nafld|nash|mash|metabolic\s+syndrome|antipsychotic[- ]induced\s+weight|bariatric)\b",
+    re.IGNORECASE,
+)
+
+_WEIGHT_GAIN_CONTEXT_RE = re.compile(
+    r"\b(?:cachexia|anorexia|wasting|underweight|weight\s+gain|malnutrition|failure\s+to\s+thrive|anamorelin|appetite\s+loss)\b",
+    re.IGNORECASE,
+)
+
+_CONTINUOUS_OM_PARAM_TYPES = frozenset({
+    "MEAN", "MEDIAN", "LEAST_SQUARES_MEAN", "GEOMETRIC_MEAN", "LOG_MEAN", "GEOMETRIC_LEAST_SQUARES_MEAN",
+})
+
+_BINARY_OR_COUNT_INDICATOR_RE = re.compile(
+    r"\b(?:number\s+of\s+(?:participants|patients|subjects)|"
+    r"percentage\s+of\s+(?:participants|patients|subjects)|"
+    r"proportion\s+of\s+(?:participants|patients|subjects)|"
+    r"participants?\s+who\s+|patients?\s+who\s+|subjects?\s+who\s+|"
+    r"(?<!\bin\s)(?<!\bthe\s)responders?(?!\s+population)\b|response\s+rate\b|incidence\s+of\b|rate\s+of\b)",
+    re.IGNORECASE,
+)
+
+_COUNT_UNIT_RE = re.compile(
+    r"\b(?:participants?|patients?|subjects?|events?|episodes?|cases?)\b",
+    re.IGNORECASE,
+)
+
+_POSITIVE_RESPONDER_RE = re.compile(
+    r"\b(?:achiev(?:ed|ing|e)|who\s+achiev(?:ed|e)|responder(?!\s+population)|response\s+rate|"
+    r"complete\s+response|clinical\s+response|platelet\s+response|h(?:a)?emoglobin\s+response|hb\s+response|"
+    r"increased\s+(?:their\s+)?h(?:a)?emoglobin|increase\s+in\s+h(?:a)?emoglobin|"
+    r"remission|cure|resolution|freedom|free\s+(?:of|from)|no\s+emesis|no\s+vomiting|no\s+nausea|"
+    r"without\s+(?:bleeding|seizures?|attacks?|relapse|recurrence|fractures?|transfusion|vte|events?|rescue)|"
+    r"(?:do|did|does)\s+not\s+require\s+(?:a\s+)?(?:platelet\s+)?(?:transfusion|rescue)|"
+    r"maintained\s+at\s+(?:the\s+)?target|reach(?:ed|ing)\s+(?:target|goal)|target\s+level|"
+    r"normaliz(?:ation|ed)|symptom\s+relief|pain\s+relief|"
+    r"(?:>=|≥|at\s+least|more\s+than\s+or\s+equal\s+to)\s*\d+(?:\.\d+)?\s*%?\s*(?:reduction|decrease|improvement|increase)|"
+    r"reduction\s+in\s+.{1,60}\s+of\s+(?:>=|≥|at\s+least)\s*\d|"
+    r"with\s+(?:reduction|improvement)\s+in\s+(?:pain|itch|pruritus|seizure|symptom)|"
+    r"lesser\s+than\s+or\s+equal\s+to\s+.{1,40}\s+decrease\s+in\s+.{0,30}h(?:a)?emoglobin)\b",
+    re.IGNORECASE,
+)
+
+_DESC_NEGATED_CRITERION_RE = re.compile(
+    r"\bmet\s+the\s+criteria\s+(?:of\s+the\s+primary\s+endpoint\s+)?if\s+there\s+was\s+no\b",
+    re.IGNORECASE,
+)
+
+_BAD_EVENT_COUNT_RE = re.compile(
+    r"\b(?:bleeding|bleeds?|hemorrhage|haemorrhage|fractures?|seizures?|hypoglycemi(?:a|c)|"
+    r"attacks?|vte|venous\s+thromboembolism|dvt|thrombosis|relapse|recurrence|exacerbations?|"
+    r"death|deaths|mortality|hospitalizations?|dose\s+modification|discontinu(?:ation|ed)|"
+    r"worsening|deterioration|rescue\s+(?:medication|therapy|analgesic)|"
+    r"emesis|vomiting|nausea|diarrhea|diarrhoea|incontinence|hot\s+flash(?:es)?|"
+    r"cough|pain|adverse|failure|progression|stroke|mace|myocardial\s+infarction|"
+    r"anemia|neutropenia|thrombocytopenia|atrial\s+fibrillation|insufficient\s+pain\s+relief)\b",
+    re.IGNORECASE,
+)
+
+_CONTINUOUS_REDUCTION_PREFIX_RE = re.compile(
+    r"^\s*(?:mean\s+|median\s+|average\s+|absolute\s+|percent(?:age)?\s+|relative\s+|adjusted\s+)?"
+    r"(?:reduction|decrease)\s+(?:in|of|from)\b",
+    re.IGNORECASE,
+)
+
+_HIGHER_IS_BETTER_CONTINUOUS_RE = re.compile(
+    r"\b(?:forced\s+vital\s+capacity|\bfvc\b|\bppfvc\b|"
+    r"forced\s+expiratory\s+volume|\bfev\s*1\b|\bppfev1\b|"
+    r"provocative\s+concentration|\bpc20\b|"
+    r"left\s+ventricular\s+ejection\s+fraction|\blvef\b|ejection\s+fraction|"
+    r"platelet\s+(?:count|concentration)|"
+    r"(?:blood|serum|mean|change\s+in|absolute\s+change\s+in)\s+h(?:a)?emoglobin(?!\s*a1c)\b|"
+    r"h(?:a)?emoglobin\s+(?:level|concentration|increase|change)(?!\s*a1c)|\bhgb\b|"
+    r"(?:absolute\s+)?neutrophil\s+count|\banc\b|"
+    r"(?:estimated\s+)?glomerular\s+filtration\s+rate|\begfr\b|\bgfr\b|creatinine\s+clearance|"
+    r"(?:best[- ]corrected\s+)?visual\s+acuity|\bbcva\b|etdrs\s+letters?|"
+    r"bone\s+mineral\s+density|\bbmd\b|"
+    r"spontaneous\s+bowel\s+movements?|\bsbm\b|\bcsbm\b|"
+    r"overall\s+survival|progression[- ]free\s+survival|event[- ]free\s+survival|"
+    r"disease[- ]free\s+survival|recurrence[- ]free\s+survival|relapse[- ]free\s+survival|"
+    r"six[- ]minute\s+walk|6[- ]?mwt|6[- ]?mwd|alsfrs|chop[- ]?intend|nsaa|hfmse|rulm|kccq|mmse|moca)\b",
+    re.IGNORECASE,
+)
+
+_LOWER_IS_BETTER_CONTINUOUS_RE = re.compile(
+    r"\b(?:ldl[- ]?c|ldl\s+cholesterol|low[- ]density\s+lipoprotein|total\s+cholesterol|serum\s+cholesterol|"
+    r"triglycerides?|hba1c|hb\s*a1c|glycated\s+h(?:a)?emoglobin|glycosylated\s+h(?:a)?emoglobin|"
+    r"(?:fasting|postprandial)\s+(?:plasma|blood|serum)?\s*glucose|\bfpg\b|"
+    r"body\s+weight|percent\s+change\s+in\s+weight|body\s+mass\s+index|\bbmi\b|"
+    r"(?:systolic|diastolic|mean\s+arterial|ambulatory|seated|sitting|trough)\s+blood\s+pressure|\bsbp\b|\bdbp\b|\bmsdbp\b|\bmssbp\b|"
+    r"intraocular\s+pressure|\biop\b|pulmonary\s+vascular\s+resistance|mean\s+pulmonary\s+arter(?:y|ial)\s+pressure|\bmpap\b|"
+    r"proteinuria|urine\s+protein[- ]to[- ]creatinine|urinary\s+protein|\bupcr\b|"
+    r"albuminuria|urine\s+albumin[- ]to[- ]creatinine|\buacr\b|"
+    r"serum\s+creatinine|urinary\s+oxalate|urine\s+oxalate|"
+    r"(?:total|direct|serum|plasma)\s+bilirubin|bilirubin\s+(?:level|concentration|change)|"
+    r"alanine\s+(?:aminotransferase|transaminase)|aspartate\s+(?:aminotransferase|transaminase)|alkaline\s+phosphatase|"
+    r"spleen\s+volume|splenic\s+volume|liver\s+volume|hepatic\s+volume|liver\s+fat|hepatic\s+fat|mri[- ]pdff|"
+    r"serum\s+ferritin|ferritin\s+(?:level|concentration)|serum\s+uric\s+acid|serum\s+urate|\bsua\b|"
+    r"serum\s+potassium|serum\s+phosph(?:orus|ate)|"
+    r"(?:blood|plasma|serum)\s+phenylalanine|(?:blood|plasma|venous)\s+ammonia|"
+    r"parathyroid\s+hormone|\bipth\b|\bpth\b|growth\s+hormone|qtc[fb]?\s+interval|"
+    r"seizure\s+(?:frequency|rate|count|days)|(?:convulsive|drop|tonic[- ]clonic|focal|partial[- ]onset|motor)\s+seizures?|number\s+of\s+seizures|"
+    r"migraine\s+(?:days|hours|attacks?|episodes?|frequency)|monthly\s+migraine\s+days|\bmmd\b|"
+    r"headache\s+(?:days|hours|frequency)|monthly\s+headache\s+days|"
+    r"(?:worst|average|daily|low\s+back|neuropathic)?\s*pain\s+(?:intensity|severity|score|nrs|vas)|"
+    r"pruritus|itch(?:ing)?\s+(?:severity|intensity|score|nrs|vas)|"
+    r"diarrhea|diarrhoea|stool\s+frequency|"
+    r"emesis|vomiting\s+(?:episodes?|rate)|nausea\s+(?:severity|score|episodes?)|"
+    r"patient\s+assessment\s+of\s+constipation|pac[- ]?sym|"
+    r"apnea[- ]hypopnea\s+index|\bahi\b|cataplexy\s+(?:attacks?|episodes?|frequency|rate|days)|"
+    r"urinary\s+incontinence\s+(?:episodes?|frequency|rate)|incontinence\s+episodes?|"
+    r"hot\s+flash(?:es)?|hot\s+flush(?:es)?|vasomotor\s+symptoms?|"
+    r"tremor\s+(?:severity|amplitude|score|rating)|spasticity|modified\s+ashworth\s+scale|"
+    r"dystonia\s+severity|cough\s+(?:frequency|count|severity|score|rate)|"
+    r"dyspnea|dyspnoea|shortness\s+of\s+breath|"
+    r"pure[- ]tone\s+(?:average|audiometry)|hearing\s+threshold|"
+    r"annualized\s+bleeding\s+rate|\babr\b|bleeding\s+(?:episodes?|events?|rate)|"
+    r"atrial\s+fibrillation\s+(?:recurrence|burden|episode)|"
+    r"macular\s+edema|macular\s+oedema|central\s+(?:sub)?field\s+(?:retinal\s+)?thickness|central\s+retinal\s+thickness|central\s+macular\s+thickness|"
+    r"madrs|ham[- ]?d|ham[- ]?a|phq[- ]?9|panss|bprs|y[- ]?bocs|gad[- ]?7|updrs|adas[- ]?cog|cdr[- ]?sb|edss|das[- ]?28|pasi|easi|scorad|womac|sgrq|mayo\s+score|sledai)\b",
+    re.IGNORECASE,
+)
+
+_LOGMAR_RE = re.compile(r"\blogmar\b", re.IGNORECASE)
+_DISTRIBUTION_RE = re.compile(r"\bdistribution\b", re.IGNORECASE)
+
+_PARAM_HR_RE = re.compile(r"\b(?:hazard\s+ratio|\bhr\b|cox\s+proportional\s+hazard)\b", re.IGNORECASE)
+_PARAM_RATIO_RE = re.compile(
+    r"\b(?:odds\s+ratio|\bor\b|risk\s+ratio|\brr\b|relative\s+risk|rate\s+ratio|"
+    r"incidence\s+rate\s+ratio|geometric\s+mean\s+ratio|ratio\s+of\s+means|^ratio$)\b",
+    re.IGNORECASE,
+)
+_PARAM_DIFF_RE = re.compile(
+    r"\b(?:difference|diff\b|treatment\s+difference|difference\s+to\s+placebo|"
+    r"adjusted\s+difference|change\s+vs\.?\s+placebo|treatment\s+effect)\b",
+    re.IGNORECASE,
+)
+_PARAM_LS_MEAN_ONLY_RE = re.compile(r"^\s*least[- ]?squares?\s*(?:\(ls\)\s*)?means?\s*$", re.IGNORECASE)
+
+
+def parse_float_value(raw: Any) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        v = float(raw)
+        return v if math.isfinite(v) else None
+    s = str(raw).strip()
+    if not s:
+        return None
+    s = s.replace(",", "").replace("−", "-").replace("–", "-")
+    s = re.sub(r"%$", "", s).strip()
+    try:
+        v = float(s)
+    except ValueError:
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _tokenize_arm_label(text: str) -> set[str]:
+    cleaned = re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+    return {tok for tok in cleaned.split() if tok and not tok.isdigit()}
+
+
+def _is_clean_control_label(candidate_text: str, other_text: str) -> bool:
+    """Return True iff candidate_text explicitly names a control/placebo arm and
+    contains no residual non-shared active drug name (guarding against active+placebo
+    double-dummy arms like 'Amlodipine/Placebo' vs 'Losartan')."""
+    if not candidate_text or not _CONTROL_PHRASE_RE.search(candidate_text):
+        return False
+    # Strip explicit control phrases and numbers/doses
+    stripped = _CONTROL_PHRASE_RE.sub(" ", candidate_text)
+    cand_tokens = _tokenize_arm_label(stripped)
+    other_tokens = _tokenize_arm_label(other_text)
+    residual = [
+        tok for tok in cand_tokens
+        if tok not in _GENERIC_ARM_TOKENS
+        and tok not in other_tokens
+        and not re.fullmatch(r"\d+[a-z]*", tok)
+    ]
+    return len(residual) == 0
+
+
+def identify_analysis_arms(
+    analysis: dict[str, Any],
+    outcome_measure: dict[str, Any],
+    study: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Unambiguously identify (experimental, comparator) group IDs for a 2-group analysis."""
+    group_ids = analysis.get("groupIds")
+    if not isinstance(group_ids, list) or len(group_ids) < 2:
+        return {
+            "status": "ambiguous",
+            "expGroupId": None,
+            "ctrlGroupId": None,
+            "armResolutionSource": None,
+            "reason": "missing_or_single_group_ids",
+        }
+    if len(group_ids) > 2:
+        return {
+            "status": "ambiguous",
+            "expGroupId": None,
+            "ctrlGroupId": None,
+            "armResolutionSource": None,
+            "reason": "multi_arm_omnibus_direction_unclear",
+        }
+
+    gid0, gid1 = str(group_ids[0]), str(group_ids[1])
+    if gid0 == gid1:
+        return {
+            "status": "ambiguous",
+            "expGroupId": None,
+            "ctrlGroupId": None,
+            "armResolutionSource": None,
+            "reason": "duplicate_group_ids",
+        }
+
+    groups_by_id: dict[str, dict[str, Any]] = {
+        str(g.get("id")): g
+        for g in (outcome_measure.get("groups") or [])
+        if g.get("id")
+    }
+    g0 = groups_by_id.get(gid0)
+    g1 = groups_by_id.get(gid1)
+    if not g0 or not g1:
+        return {
+            "status": "ambiguous",
+            "expGroupId": None,
+            "ctrlGroupId": None,
+            "armResolutionSource": None,
+            "reason": "missing_arm_group_mapping",
+        }
+
+    # 1. Structured arm type from study armsInterventionsModule or direct group.type
+    arm_type_by_label: dict[str, str] = {}
+    if study:
+        arm_groups = (
+            (study.get("protocolSection") or {})
+            .get("armsInterventionsModule", {})
+            .get("armGroups")
+            or []
+        )
+        for ag in arm_groups:
+            lbl = re.sub(r"\s+", " ", str(ag.get("label") or "").strip().lower())
+            atype = str(ag.get("type") or "").strip().upper()
+            if lbl and atype:
+                arm_type_by_label[lbl] = atype
+
+    def _resolve_arm_type(grp: dict[str, Any]) -> str | None:
+        direct = str(grp.get("type") or "").strip().upper()
+        if direct:
+            return direct
+        lbl = re.sub(r"\s+", " ", str(grp.get("title") or "").strip().lower())
+        return arm_type_by_label.get(lbl)
+
+    t0_type = _resolve_arm_type(g0)
+    t1_type = _resolve_arm_type(g1)
+    if t0_type == "EXPERIMENTAL" and t1_type in _COMPARATOR_ARM_TYPES:
+        return {
+            "status": "ok",
+            "expGroupId": gid0,
+            "ctrlGroupId": gid1,
+            "armResolutionSource": f"arm_type:{t0_type}_vs_{t1_type}",
+            "reason": None,
+        }
+    if t1_type == "EXPERIMENTAL" and t0_type in _COMPARATOR_ARM_TYPES:
+        return {
+            "status": "ok",
+            "expGroupId": gid1,
+            "ctrlGroupId": gid0,
+            "armResolutionSource": f"arm_type:{t1_type}_vs_{t0_type}",
+            "reason": None,
+        }
+    if t0_type and t1_type:
+        # Both EXPERIMENTAL (dose-vs-dose) or both comparators
+        return {
+            "status": "ambiguous",
+            "expGroupId": None,
+            "ctrlGroupId": None,
+            "armResolutionSource": None,
+            "reason": f"non_contrast_arm_types:{t0_type}_vs_{t1_type}",
+        }
+
+    # 2. Outcome group title control-arm residual check
+    title0 = str(g0.get("title") or "").strip()
+    title1 = str(g1.get("title") or "").strip()
+    c0_title = _is_clean_control_label(title0, title1)
+    c1_title = _is_clean_control_label(title1, title0)
+    if c0_title != c1_title:
+        # Ensure the other arm is not also mentioning a control phrase as a pure comparator
+        if c0_title and not _is_clean_control_label(title1, title0):
+            return {
+                "status": "ok",
+                "expGroupId": gid1,
+                "ctrlGroupId": gid0,
+                "armResolutionSource": "group_title_control_match",
+                "reason": None,
+            }
+        if c1_title and not _is_clean_control_label(title0, title1):
+            return {
+                "status": "ok",
+                "expGroupId": gid0,
+                "ctrlGroupId": gid1,
+                "armResolutionSource": "group_title_control_match",
+                "reason": None,
+            }
+
+    # 3. Fallback to group description ONLY when titles are generic and descriptions differ
+    desc0 = str(g0.get("description") or "").strip()
+    desc1 = str(g1.get("description") or "").strip()
+    if (
+        desc0
+        and desc1
+        and desc0 != desc1
+        and (_GENERIC_ARM_TITLE_RE.match(title0) or _GENERIC_ARM_TITLE_RE.match(title1))
+    ):
+        c0_desc = _is_clean_control_label(desc0, desc1)
+        c1_desc = _is_clean_control_label(desc1, desc0)
+        if c0_desc != c1_desc:
+            return {
+                "status": "ok",
+                "expGroupId": gid1 if c0_desc else gid0,
+                "ctrlGroupId": gid0 if c0_desc else gid1,
+                "armResolutionSource": "group_description_control_match",
+                "reason": None,
+            }
+
+    return {
+        "status": "ambiguous",
+        "expGroupId": None,
+        "ctrlGroupId": None,
+        "armResolutionSource": None,
+        "reason": "ambiguous_arm_roles",
+    }
+
+
+def infer_outcome_polarity(
+    outcome_measure: dict[str, Any],
+    hpo_mapping: dict[str, Any] | None = None,
+    study: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Infer unambiguous clinical polarity ('higher_is_better' | 'lower_is_better' | None)."""
+    title = str(outcome_measure.get("title") or "").strip()
+    desc = str(outcome_measure.get("description") or "").strip()
+    unit = str(outcome_measure.get("unitOfMeasure") or "").strip()
+    om_param_type = str(outcome_measure.get("paramType") or "").strip().upper()
+    study_title = ""
+    if study:
+        ident = (study.get("protocolSection") or {}).get("identificationModule") or {}
+        study_title = f"{ident.get('briefTitle') or ''} {ident.get('officialTitle') or ''}".strip()
+    combined_td = f"{title} {desc}".strip()
+
+    if _DISTRIBUTION_RE.search(title):
+        return {"polarity": None, "eventPolarity": None, "reason": "distribution_outcome_ambiguous"}
+
+    # 1. Explicit polarity statements in description or title
+    desc_hi = bool(_DESC_HIGHER_BETTER_RE.search(combined_td))
+    desc_lo = bool(_DESC_LOWER_BETTER_RE.search(combined_td))
+    if desc_hi and desc_lo:
+        return {"polarity": None, "eventPolarity": None, "reason": "conflicting_description_polarity"}
+    if desc_hi:
+        return {"polarity": "higher_is_better", "eventPolarity": None, "reason": "explicit_description_higher_is_better"}
+    if desc_lo:
+        return {"polarity": "lower_is_better", "eventPolarity": None, "reason": "explicit_description_lower_is_better"}
+
+    # 2. Time-to-event polarity
+    if _TIME_TO_GOOD_EVENT_RE.search(title):
+        return {"polarity": "lower_is_better", "eventPolarity": "good_event", "reason": "time_to_good_event"}
+    if _TIME_TO_BAD_EVENT_RE.search(title):
+        return {"polarity": "higher_is_better", "eventPolarity": "bad_event", "reason": "time_to_bad_event"}
+
+    # 3. Pain relief (TOTPAR/TOPAR/SPRID) vs SPID/PID (sign-convention-ambiguous unless stated in desc above)
+    if _PAIN_NEGATIVE_POLARITY_RE.search(title):
+        return {"polarity": "lower_is_better", "eventPolarity": "bad_event", "reason": "insufficient_pain_relief"}
+    if _PAIN_RELIEF_POSITIVE_RE.search(title):
+        return {"polarity": "higher_is_better", "eventPolarity": "good_event", "reason": "pain_relief_or_totpar"}
+    if _SPID_OR_PID_RE.search(title):
+        return {"polarity": None, "eventPolarity": None, "reason": "ambiguous_spid_sign_convention"}
+
+    # 4. Binary responder / count / proportion / rate endpoints
+    is_pct_or_count_unit = bool(
+        _COUNT_UNIT_RE.search(unit)
+        or re.search(r"percentage\s+of\s+(?:participants|patients|subjects)", unit, re.IGNORECASE)
+    )
+    is_continuous_param = om_param_type in _CONTINUOUS_OM_PARAM_TYPES and not is_pct_or_count_unit
+    is_binary_count = (not is_continuous_param) and bool(
+        _BINARY_OR_COUNT_INDICATOR_RE.search(title)
+        or om_param_type in ("COUNT_OF_PARTICIPANTS", "COUNT_OF_UNITS")
+        or (om_param_type == "NUMBER" and _COUNT_UNIT_RE.search(unit))
+        or re.search(r"percentage\s+of\s+(?:participants|patients|subjects)", unit, re.IGNORECASE)
+    )
+    if is_binary_count:
+        if _DESC_NEGATED_CRITERION_RE.search(desc):
+            return {"polarity": None, "eventPolarity": None, "reason": "title_vs_description_negation_conflict"}
+        # Strip leading "<Disease> Trial -" prefix before checking bad-event words
+        title_for_binary = re.sub(r"^[^-]{2,40}\btrial\s*[-–:]\s*", "", title, flags=re.IGNORECASE)
+        has_pos_resp = bool(_POSITIVE_RESPONDER_RE.search(title_for_binary) or _POSITIVE_RESPONDER_RE.search(desc))
+        has_bad_evt = bool(_BAD_EVENT_COUNT_RE.search(title_for_binary))
+        if has_pos_resp:
+            return {"polarity": "higher_is_better", "eventPolarity": "good_event", "reason": "binary_positive_responder"}
+        if has_bad_evt:
+            return {"polarity": "lower_is_better", "eventPolarity": "bad_event", "reason": "binary_bad_event_incidence"}
+        return {"polarity": None, "eventPolarity": None, "reason": "ambiguous_binary_or_count_polarity"}
+
+    # 5. Guard continuous titles starting with "Reduction in ..." / "Decrease in ..." (sign convention ambiguous)
+    if _CONTINUOUS_REDUCTION_PREFIX_RE.search(title) and not re.search(r"\bchange\s+from\s+baseline\b", title, re.IGNORECASE):
+        return {"polarity": None, "eventPolarity": None, "reason": "ambiguous_reduction_sign_convention"}
+
+    # 6. Provocative concentration (PC20) is higher-is-better even though title mentions "20% fall in FEV1"
+    if re.search(r"\b(?:provocat(?:ive|ion)\s+concentration|\bpc20\b)\b", title, re.IGNORECASE):
+        return {"polarity": "higher_is_better", "eventPolarity": None, "reason": "methacholine_pc20_higher_is_better"}
+
+    # 6b. Fall/drop/decline in normally higher-is-better physiological measures (e.g., max % fall in FEV1 after exercise)
+    if _FALL_IN_HIGHER_BETTER_RE.search(title):
+        return {"polarity": "lower_is_better", "eventPolarity": None, "reason": "fall_in_physiological_measure"}
+
+    # 7. Visual acuity logMAR vs ETDRS letters guard
+    if _LOGMAR_RE.search(title) or _LOGMAR_RE.search(unit):
+        return {"polarity": "lower_is_better", "eventPolarity": None, "reason": "visual_acuity_logmar"}
+
+    # 8. Strip trailing population clause before continuous measure polarity matching
+    core_title = _POPULATION_CLAUSE_RE.sub("", title).strip() or title
+
+    # Bi-directional body weight guard (obesity weight loss = lower_is_better vs cachexia weight gain = higher_is_better)
+    if re.search(r"\b(?:body\s+weight|percent\s+change\s+in\s+weight)\b", core_title, re.IGNORECASE) and not re.search(r"\bweight\s+loss\b", core_title, re.IGNORECASE):
+        ctx = f"{title} {desc} {study_title}"
+        is_loss_ctx = bool(_WEIGHT_LOSS_CONTEXT_RE.search(ctx))
+        is_gain_ctx = bool(_WEIGHT_GAIN_CONTEXT_RE.search(ctx))
+        if is_gain_ctx and not is_loss_ctx:
+            return {"polarity": "higher_is_better", "eventPolarity": None, "reason": "cachexia_or_weight_gain_context"}
+        if is_loss_ctx and not is_gain_ctx:
+            return {"polarity": "lower_is_better", "eventPolarity": None, "reason": "obesity_or_weight_loss_context"}
+        return {"polarity": None, "eventPolarity": None, "reason": "ambiguous_bidirectional_weight_polarity"}
+
+    hi_match = bool(_HIGHER_IS_BETTER_CONTINUOUS_RE.search(core_title))
+    lo_match = bool(_LOWER_IS_BETTER_CONTINUOUS_RE.search(core_title))
+    if hi_match and not lo_match:
+        ev_pol = "bad_event" if re.search(r"\bsurvival\b", core_title, re.IGNORECASE) else None
+        return {"polarity": "higher_is_better", "eventPolarity": ev_pol, "reason": "continuous_measure_higher_is_better"}
+    if lo_match and not hi_match:
+        ev_pol = "bad_event" if re.search(
+            r"\b(?:seizure|attack|bleeding|fracture|exacerbation|event|episode|recurrence|relapse|vte|dvt|hypoglycemi)\b",
+            core_title,
+            re.IGNORECASE,
+        ) else None
+        return {"polarity": "lower_is_better", "eventPolarity": ev_pol, "reason": "continuous_measure_lower_is_better"}
+    if hi_match and lo_match:
+        if re.search(r"\b(?:provocative\s+concentration|\bpc20\b)\b", core_title, re.IGNORECASE):
+            return {"polarity": "higher_is_better", "eventPolarity": None, "reason": "methacholine_pc20_higher_is_better"}
+        return {"polarity": None, "eventPolarity": None, "reason": "conflicting_measure_polarity"}
+
+    # 9. Fallback to unitOfMeasure when title is generic ("Change From Baseline at Week 52")
+    if unit:
+        u_hi = bool(_HIGHER_IS_BETTER_CONTINUOUS_RE.search(unit))
+        u_lo = bool(_LOWER_IS_BETTER_CONTINUOUS_RE.search(unit))
+        if u_hi and not u_lo:
+            return {"polarity": "higher_is_better", "eventPolarity": None, "reason": "unit_higher_is_better"}
+        if u_lo and not u_hi:
+            return {"polarity": "lower_is_better", "eventPolarity": None, "reason": "unit_lower_is_better"}
+
+    return {"polarity": None, "eventPolarity": None, "reason": "unknown_outcome_polarity"}
+
+
+def extract_group_measurements(
+    outcome_measure: dict[str, Any],
+    exp_gid: str,
+    ctrl_gid: str,
+) -> tuple[float | None, float | None, str | None]:
+    """Extract comparable scalar measurements for (exp_gid, ctrl_gid) from om['classes'].
+
+    Returns values when there is a single unambiguous class/category, or when there are 2
+    classes where the second is explicitly a difference summary and the first is group values.
+    Normalizes raw participant counts by group denominators from om['denoms'].
+    """
+    classes = outcome_measure.get("classes") or []
+    non_empty_classes = [c for c in classes if (c.get("categories") or [])]
+    if len(non_empty_classes) == 2:
+        t1 = str(non_empty_classes[1].get("title") or "")
+        if re.search(r"\bdifference\b", t1, re.IGNORECASE):
+            non_empty_classes = [non_empty_classes[0]]
+    if len(non_empty_classes) != 1:
+        return None, None, "multi_or_empty_classes"
+    cats = non_empty_classes[0].get("categories") or []
+    if len(cats) != 1:
+        return None, None, "multi_or_empty_categories"
+    meas_list = cats[0].get("measurements") or []
+    val_by_gid: dict[str, float] = {}
+    for m in meas_list:
+        gid = m.get("groupId")
+        fv = parse_float_value(m.get("value"))
+        if gid and fv is not None:
+            val_by_gid[str(gid)] = fv
+    if exp_gid not in val_by_gid or ctrl_gid not in val_by_gid:
+        return None, None, "missing_group_measurement"
+
+    exp_v = val_by_gid[exp_gid]
+    ctrl_v = val_by_gid[ctrl_gid]
+
+    om_param_type = str(outcome_measure.get("paramType") or "").strip().upper()
+    unit = str(outcome_measure.get("unitOfMeasure") or "").strip()
+    is_pct_unit = bool(re.search(r"percent|%", unit, re.IGNORECASE))
+    needs_denom = (
+        om_param_type == "COUNT_OF_PARTICIPANTS"
+        or (om_param_type == "NUMBER" and not is_pct_unit and bool(re.fullmatch(r"(?:number\s+of\s+)?(?:participants?|patients?|subjects?)", unit, re.IGNORECASE)))
+    )
+    if needs_denom:
+        denoms = outcome_measure.get("denoms") or []
+        denom_by_gid: dict[str, float] = {}
+        for d in denoms:
+            for cnt in d.get("counts") or []:
+                gid = cnt.get("groupId")
+                dv = parse_float_value(cnt.get("value"))
+                if gid and dv is not None and dv > 0:
+                    denom_by_gid[str(gid)] = dv
+        if exp_gid not in denom_by_gid or ctrl_gid not in denom_by_gid:
+            return None, None, "missing_group_denominators"
+        return exp_v / denom_by_gid[exp_gid], ctrl_v / denom_by_gid[ctrl_gid], "group_measurements_rate"
+
+    return exp_v, ctrl_v, "group_measurements_value"
+
+
+def _infer_explicit_comparison_order(
+    analysis: dict[str, Any],
+    exp_title: str,
+    ctrl_title: str,
+) -> str | None:
+    """Check estimateComment / groupDescription for explicit 'exp minus ctrl' vs 'ctrl minus exp'."""
+    comment = " ".join(
+        str(analysis.get(k) or "")
+        for k in ("estimateComment", "groupDescription", "paramType")
+    ).strip()
+    if not comment:
+        return None
+    low = comment.lower()
+    # Explicit subtraction/ratio phrases involving placebo/control
+    if re.search(r"\b(?:minus|less|-)\s+(?:matching\s+)?(?:placebo|vehicle|sham|control|standard\s+of\s+care|soc)\b", low):
+        return "exp_vs_ctrl"
+    if re.search(r"\b(?:vs\.?|versus|over|relative\s+to|compared\s+(?:to|with)|to)\s+(?:matching\s+)?(?:placebo|vehicle|sham|control|standard\s+of\s+care|soc)\b", low):
+        if not re.search(r"\b(?:placebo|vehicle|sham|control)\s+(?:minus|less|-|vs\.?|versus|over)\b", low):
+            return "exp_vs_ctrl"
+    if re.search(r"\b(?:placebo|vehicle|sham|control|standard\s+of\s+care|soc)\s+(?:minus|less|-)\s+\S", low):
+        return "ctrl_vs_exp"
+    if re.search(r"\b(?:placebo|vehicle|sham|control)\s+(?:vs\.?|versus|over|/)\s+\S", low):
+        return "ctrl_vs_exp"
+
+    # Explicit "comparison to <exp>" -> other minus exp = ctrl_vs_exp
+    e_toks = _tokenize_arm_label(exp_title) - _GENERIC_ARM_TOKENS
+    c_toks = _tokenize_arm_label(ctrl_title) - _GENERIC_ARM_TOKENS
+    m_comp_to = re.search(r"\b(?:comparison|compared)\s+(?:to|with)\s+([a-z0-9][a-z0-9 \-]{1,35})", low)
+    if m_comp_to and e_toks:
+        ref_toks = _tokenize_arm_label(m_comp_to.group(1))
+        if (e_toks & ref_toks) and not (c_toks & ref_toks) and not _CONTROL_PHRASE_RE.search(m_comp_to.group(1)):
+            return "ctrl_vs_exp"
+
+    # Match actual arm title substrings around "minus" or " - " or " / "
+    m_sub = re.search(r"([a-z0-9][a-z0-9 \-\+\./\(\)]{1,45}?)\s+(?:minus|-|/)\s+([a-z0-9][a-z0-9 \-\+\./\(\)]{1,45})", low)
+    if m_sub:
+        lhs, rhs = m_sub.group(1).strip(), m_sub.group(2).strip()
+        l_toks = _tokenize_arm_label(lhs)
+        r_toks = _tokenize_arm_label(rhs)
+        lhs_is_exp = bool(e_toks and (e_toks & l_toks)) and not bool(c_toks and (c_toks & l_toks))
+        rhs_is_ctrl = bool(_CONTROL_PHRASE_RE.search(rhs)) or (bool(c_toks and (c_toks & r_toks)) and not bool(e_toks and (e_toks & r_toks)))
+        lhs_is_ctrl = bool(_CONTROL_PHRASE_RE.search(lhs)) or (bool(c_toks and (c_toks & l_toks)) and not bool(e_toks and (e_toks & l_toks)))
+        rhs_is_exp = bool(e_toks and (e_toks & r_toks)) and not bool(c_toks and (c_toks & r_toks))
+        if lhs_is_exp and rhs_is_ctrl:
+            return "exp_vs_ctrl"
+        if lhs_is_ctrl and rhs_is_exp:
+            return "ctrl_vs_exp"
+    return None
+
+
+def _classify_param_kind(param_type: str | None) -> str | None:
+    if not param_type:
+        return None
+    s = str(param_type).strip()
+    if not s:
+        return None
+    if _PARAM_HR_RE.search(s):
+        return "hazard_ratio"
+    if _PARAM_RATIO_RE.search(s):
+        return "ratio"
+    if _PARAM_DIFF_RE.search(s):
+        return "difference"
+    return None
+
+
+def resolve_effect_direction(
+    analysis: dict[str, Any],
+    outcome_measure: dict[str, Any],
+    arm_info: dict[str, Any],
+    polarity_info: dict[str, Any],
+) -> dict[str, Any]:
+    """Resolve whether a p < 0.05 superiority analysis favors experimental or comparator."""
+    if arm_info["status"] != "ok":
+        return {
+            "favors": "unclear",
+            "reason": arm_info["reason"] or "ambiguous_arm_roles",
+            "evidenceSource": None,
+            "polarity": polarity_info.get("polarity"),
+        }
+
+    polarity = polarity_info.get("polarity")
+    event_polarity = polarity_info.get("eventPolarity")
+    if polarity is None:
+        return {
+            "favors": "unclear",
+            "reason": polarity_info.get("reason") or "unknown_outcome_polarity",
+            "evidenceSource": None,
+            "polarity": None,
+        }
+
+    exp_gid = arm_info["expGroupId"]
+    ctrl_gid = arm_info["ctrlGroupId"]
+    group_ids = [str(g) for g in (analysis.get("groupIds") or [])]
+    groups_by_id = {str(g.get("id")): g for g in (outcome_measure.get("groups") or []) if g.get("id")}
+    exp_title = str((groups_by_id.get(exp_gid) or {}).get("title") or "")
+    ctrl_title = str((groups_by_id.get(ctrl_gid) or {}).get("title") or "")
+
+    raw_pt = analysis.get("paramType")
+    param_kind = _classify_param_kind(raw_pt)
+    pv = parse_float_value(analysis.get("paramValue"))
+    ci_lo = parse_float_value(analysis.get("ciLowerLimit"))
+    ci_hi = parse_float_value(analysis.get("ciUpperLimit"))
+
+    exp_m, ctrl_m, meas_src = extract_group_measurements(outcome_measure, exp_gid, ctrl_gid)
+    has_meas = exp_m is not None and ctrl_m is not None
+    explicit_order = _infer_explicit_comparison_order(analysis, exp_title, ctrl_title)
+
+    # Special safe handling for CT.gov "Least Squares (LS) Means" paramType that actually stores a difference
+    if param_kind is None and raw_pt and _PARAM_LS_MEAN_ONLY_RE.match(str(raw_pt)) and pv is not None:
+        if explicit_order is not None or (has_meas and abs(exp_m - ctrl_m) > 1e-12 and (
+            abs(pv - (exp_m - ctrl_m)) <= max(0.35 * abs(exp_m - ctrl_m), 0.1)
+            or abs(pv - (ctrl_m - exp_m)) <= max(0.35 * abs(exp_m - ctrl_m), 0.1)
+        )):
+            param_kind = "difference"
+
+    # Case 1: Valid recognized paramType + finite paramValue
+    if param_kind is not None and pv is not None:
+        if param_kind == "difference":
+            if abs(pv) <= 1e-12:
+                return {"favors": "unclear", "reason": "zero_effect_estimate", "evidenceSource": None, "polarity": polarity}
+            if ci_lo is not None and ci_hi is not None:
+                if (ci_lo > 0 and pv < 0) or (ci_hi < 0 and pv > 0):
+                    return {"favors": "unclear", "reason": "ci_point_estimate_conflict", "evidenceSource": None, "polarity": polarity}
+
+            # Determine orientation (exp - ctrl vs ctrl - exp)
+            orient = explicit_order
+            if has_meas and abs(exp_m - ctrl_m) > 1e-12:
+                d_ec = exp_m - ctrl_m
+                if orient == "exp_vs_ctrl":
+                    if (pv > 0) != (d_ec > 0):
+                        return {"favors": "unclear", "reason": "param_vs_measurements_sign_conflict", "evidenceSource": None, "polarity": polarity}
+                elif orient == "ctrl_vs_exp":
+                    if (pv > 0) != (d_ec < 0):
+                        return {"favors": "unclear", "reason": "param_vs_measurements_sign_conflict", "evidenceSource": None, "polarity": polarity}
+                else:
+                    if (pv > 0) == (d_ec > 0):
+                        orient = "exp_vs_ctrl"
+                    elif group_ids and group_ids[0] == ctrl_gid and abs(pv - (-d_ec)) <= max(0.35 * abs(d_ec), 0.15):
+                        orient = "ctrl_vs_exp"
+                    else:
+                        return {"favors": "unclear", "reason": "param_vs_measurements_sign_conflict", "evidenceSource": None, "polarity": polarity}
+            elif orient is None:
+                if group_ids and group_ids[0] == exp_gid:
+                    orient = "exp_vs_ctrl"
+                else:
+                    return {"favors": "unclear", "reason": "ambiguous_comparison_order", "evidenceSource": None, "polarity": polarity}
+
+            oriented_diff = pv if orient == "exp_vs_ctrl" else -pv
+            exp_higher = oriented_diff > 0.0
+            favors = "experimental" if ((exp_higher and polarity == "higher_is_better") or ((not exp_higher) and polarity == "lower_is_better")) else "comparator"
+            return {
+                "favors": favors,
+                "reason": None,
+                "evidenceSource": f"param_difference:{orient}",
+                "polarity": polarity,
+            }
+
+        if param_kind == "ratio":
+            if pv <= 0.0 or abs(pv - 1.0) <= 1e-12:
+                return {"favors": "unclear", "reason": "unity_or_nonpositive_ratio", "evidenceSource": None, "polarity": polarity}
+            if ci_lo is not None and ci_hi is not None:
+                if (ci_lo > 1.0 and pv < 1.0) or (ci_hi < 1.0 and pv > 1.0):
+                    return {"favors": "unclear", "reason": "ci_point_estimate_conflict", "evidenceSource": None, "polarity": polarity}
+
+            orient = explicit_order
+            if has_meas and exp_m > 0 and ctrl_m > 0 and abs(exp_m - ctrl_m) > 1e-12:
+                exp_higher_m = exp_m > ctrl_m
+                if orient == "exp_vs_ctrl":
+                    if (pv > 1.0) != exp_higher_m:
+                        return {"favors": "unclear", "reason": "param_vs_measurements_sign_conflict", "evidenceSource": None, "polarity": polarity}
+                elif orient == "ctrl_vs_exp":
+                    if (pv > 1.0) == exp_higher_m:
+                        return {"favors": "unclear", "reason": "param_vs_measurements_sign_conflict", "evidenceSource": None, "polarity": polarity}
+                else:
+                    if (pv > 1.0) == exp_higher_m:
+                        orient = "exp_vs_ctrl"
+                    elif group_ids and group_ids[0] == ctrl_gid:
+                        orient = "ctrl_vs_exp"
+                    else:
+                        return {"favors": "unclear", "reason": "param_vs_measurements_sign_conflict", "evidenceSource": None, "polarity": polarity}
+            elif orient is None:
+                if group_ids and group_ids[0] == exp_gid:
+                    orient = "exp_vs_ctrl"
+                else:
+                    return {"favors": "unclear", "reason": "ambiguous_comparison_order", "evidenceSource": None, "polarity": polarity}
+
+            oriented_ratio = pv if orient == "exp_vs_ctrl" else (1.0 / pv)
+            exp_higher = oriented_ratio > 1.0
+            favors = "experimental" if ((exp_higher and polarity == "higher_is_better") or ((not exp_higher) and polarity == "lower_is_better")) else "comparator"
+            return {
+                "favors": favors,
+                "reason": None,
+                "evidenceSource": f"param_ratio:{orient}",
+                "polarity": polarity,
+            }
+
+        if param_kind == "hazard_ratio":
+            if pv <= 0.0 or abs(pv - 1.0) <= 1e-12:
+                return {"favors": "unclear", "reason": "unity_or_nonpositive_hr", "evidenceSource": None, "polarity": polarity}
+            if ci_lo is not None and ci_hi is not None:
+                if (ci_lo > 1.0 and pv < 1.0) or (ci_hi < 1.0 and pv > 1.0):
+                    return {"favors": "unclear", "reason": "ci_point_estimate_conflict", "evidenceSource": None, "polarity": polarity}
+
+            hr_ev_pol = event_polarity
+            if hr_ev_pol is None:
+                if polarity == "lower_is_better":
+                    hr_ev_pol = "bad_event"
+                else:
+                    return {"favors": "unclear", "reason": "ambiguous_hr_event_polarity", "evidenceSource": None, "polarity": polarity}
+
+            orient = explicit_order
+            if orient is None:
+                if group_ids and group_ids[0] == exp_gid:
+                    orient = "exp_vs_ctrl"
+                elif has_meas and exp_m > 0 and ctrl_m > 0 and abs(exp_m - ctrl_m) > 1e-12:
+                    # For time-to-event (longer time = lower hazard): exp_m > ctrl_m <=> HR(exp/ctrl) < 1
+                    is_time_unit = bool(re.search(r"\b(?:days?|weeks?|months?|years?|hours?|minutes?)\b", str(outcome_measure.get("unitOfMeasure") or ""), re.IGNORECASE))
+                    if is_time_unit:
+                        exp_lower_hazard = exp_m > ctrl_m
+                        if (pv < 1.0) == exp_lower_hazard:
+                            orient = "exp_vs_ctrl"
+                        else:
+                            orient = "ctrl_vs_exp"
+                    else:
+                        return {"favors": "unclear", "reason": "ambiguous_comparison_order", "evidenceSource": None, "polarity": polarity}
+                else:
+                    return {"favors": "unclear", "reason": "ambiguous_comparison_order", "evidenceSource": None, "polarity": polarity}
+
+            oriented_hr = pv if orient == "exp_vs_ctrl" else (1.0 / pv)
+            if hr_ev_pol == "bad_event":
+                favors = "experimental" if oriented_hr < 1.0 else "comparator"
+            else:
+                favors = "experimental" if oriented_hr > 1.0 else "comparator"
+            return {
+                "favors": favors,
+                "reason": None,
+                "evidenceSource": f"param_hazard_ratio:{orient}:{hr_ev_pol}",
+                "polarity": polarity,
+            }
+
+    # Case 2: paramValue is missing (and no conflicting unrecognized paramType) -> fallback to clean scalar group measurements
+    if pv is None and not raw_pt and has_meas and abs(exp_m - ctrl_m) > 1e-12:
+        exp_higher = exp_m > ctrl_m
+        favors = "experimental" if ((exp_higher and polarity == "higher_is_better") or ((not exp_higher) and polarity == "lower_is_better")) else "comparator"
+        return {
+            "favors": favors,
+            "reason": None,
+            "evidenceSource": meas_src,
+            "polarity": polarity,
+        }
+
+    if pv is None:
+        return {"favors": "unclear", "reason": "missing_param_value", "evidenceSource": None, "polarity": polarity}
+    return {"favors": "unclear", "reason": "unrecognized_param_type", "evidenceSource": None, "polarity": polarity}
+
+
+def adjudicate_analysis_v1(
     analysis: dict[str, Any],
     *,
     is_single_arm_study: bool,
 ) -> tuple[str, str]:
-    """Adjudicate a single CT.gov statistical analysis block.
-
-    Returns (outcome, reason) where outcome is one of:
-      'Primary_Positive', 'Primary_Null', 'Unadjudicated_No_PValue'.
-    """
+    """Legacy v1 p-value-only superiority adjudication (kept solely for v1 -> v2 transition audit)."""
     if is_single_arm_study:
         return "Unadjudicated_No_PValue", "single_arm_study"
 
@@ -1409,13 +2307,72 @@ def adjudicate_analysis(
     return "Unadjudicated_No_PValue", "missing_or_unparseable_pvalue"
 
 
+def adjudicate_analysis(
+    analysis: dict[str, Any],
+    *,
+    is_single_arm_study: bool,
+    outcome_measure: dict[str, Any] | None = None,
+    hpo_mapping: dict[str, Any] | None = None,
+    study: dict[str, Any] | None = None,
+) -> tuple[str, str]:
+    """Adjudicate a single CT.gov statistical analysis block with strict effect-direction verification.
+
+    Returns (outcome, reason) where outcome is one of:
+      'Primary_Positive', 'Primary_Comparator_Favored', 'Primary_Null',
+      'Unadjudicated_Direction_Unclear', 'Unadjudicated_No_PValue'.
+    """
+    v1_outcome, v1_reason = adjudicate_analysis_v1(analysis, is_single_arm_study=is_single_arm_study)
+    if v1_outcome != "Primary_Positive":
+        return v1_outcome, v1_reason
+
+    # Superiority p < 0.05: NEVER assign Primary_Positive without unambiguous effect direction
+    if outcome_measure is None:
+        return "Unadjudicated_Direction_Unclear", "missing_outcome_context"
+
+    arm_info = identify_analysis_arms(analysis, outcome_measure, study=study)
+    polarity_info = infer_outcome_polarity(outcome_measure, hpo_mapping, study=study)
+    dir_res = resolve_effect_direction(analysis, outcome_measure, arm_info, polarity_info)
+
+    if dir_res["favors"] == "experimental":
+        return "Primary_Positive", f"superiority_p_lt_0_05_favors_experimental:{dir_res['evidenceSource']}"
+    if dir_res["favors"] == "comparator":
+        return "Primary_Comparator_Favored", f"superiority_p_lt_0_05_favors_comparator:{dir_res['evidenceSource']}"
+    return "Unadjudicated_Direction_Unclear", f"direction_unclear:{dir_res['reason']}"
+
+
+def _adjudicate_primary_outcome_v1(
+    outcome_measure: dict[str, Any],
+    hpo_mapping: dict[str, Any],
+    *,
+    is_single_arm_study: bool,
+) -> str:
+    """Compute legacy v1 primary-outcome label strictly for v1 -> v2 transition audit."""
+    mapping_status = hpo_mapping["mappingStatus"]
+    if mapping_status in ("safety_ae", "pk_pd_biomarker") or is_single_arm_study:
+        return "Unadjudicated_No_PValue"
+    raw_analyses = outcome_measure.get("analyses") or []
+    if not raw_analyses:
+        return "Unadjudicated_No_PValue"
+    outs = [adjudicate_analysis_v1(a, is_single_arm_study=is_single_arm_study)[0] for a in raw_analyses]
+    pos_c = sum(1 for o in outs if o == "Primary_Positive")
+    null_c = sum(1 for o in outs if o == "Primary_Null")
+    if pos_c > 0 and null_c > 0:
+        return "Unadjudicated_No_PValue"
+    if pos_c > 0:
+        return "Primary_Positive"
+    if null_c > 0:
+        return "Primary_Null"
+    return "Unadjudicated_No_PValue"
+
+
 def adjudicate_primary_outcome(
     outcome_measure: dict[str, Any],
     hpo_mapping: dict[str, Any],
     *,
     is_single_arm_study: bool,
+    study: dict[str, Any] | None = None,
 ) -> tuple[str, str, list[dict[str, Any]]]:
-    """Parse analyses and adjudicate a single PRIMARY outcome measure."""
+    """Parse analyses and adjudicate a single PRIMARY outcome measure with directionality."""
     raw_analyses = outcome_measure.get("analyses") or []
     parsed_analyses: list[dict[str, Any]] = []
 
@@ -1423,7 +2380,13 @@ def adjudicate_primary_outcome(
 
     for a in raw_analyses:
         p_parsed = parse_p_value(a.get("pValue"))
-        a_outcome, a_reason = adjudicate_analysis(a, is_single_arm_study=is_single_arm_study)
+        a_outcome, a_reason = adjudicate_analysis(
+            a,
+            is_single_arm_study=is_single_arm_study,
+            outcome_measure=outcome_measure,
+            hpo_mapping=hpo_mapping,
+            study=study,
+        )
         gdesc = a.get("groupDescription")
         if isinstance(gdesc, str) and len(gdesc) > 250:
             gdesc = gdesc[:247] + "..."
@@ -1456,17 +2419,34 @@ def adjudicate_primary_outcome(
         return "Unadjudicated_No_PValue", "no_statistical_analyses", parsed_analyses
 
     pos_count = sum(1 for a in parsed_analyses if a["analysisOutcome"] == "Primary_Positive")
+    comp_count = sum(1 for a in parsed_analyses if a["analysisOutcome"] == "Primary_Comparator_Favored")
     null_count = sum(1 for a in parsed_analyses if a["analysisOutcome"] == "Primary_Null")
+    dir_unclear_list = [
+        a["analysisReason"]
+        for a in parsed_analyses
+        if a["analysisOutcome"] == "Unadjudicated_Direction_Unclear"
+    ]
     unadj_reasons = [
         a["analysisReason"]
         for a in parsed_analyses
         if a["analysisOutcome"] == "Unadjudicated_No_PValue"
     ]
 
+    if pos_count > 0 and comp_count > 0:
+        return "Unadjudicated_Direction_Unclear", "contradictory_significant_directions_within_primary", parsed_analyses
     if pos_count > 0 and null_count > 0:
         return "Unadjudicated_No_PValue", "contradictory_analyses_within_primary", parsed_analyses
     if pos_count > 0:
-        return "Primary_Positive", "superiority_p_lt_0_05", parsed_analyses
+        return "Primary_Positive", "superiority_p_lt_0_05_favors_experimental", parsed_analyses
+    if comp_count > 0 and null_count > 0:
+        return "Primary_Comparator_Favored", "comparator_favored_with_null_arm", parsed_analyses
+    if comp_count > 0:
+        return "Primary_Comparator_Favored", "superiority_p_lt_0_05_favors_comparator", parsed_analyses
+    if dir_unclear_list:
+        if null_count > 0:
+            return "Unadjudicated_Direction_Unclear", "contradictory_direction_unclear_and_null", parsed_analyses
+        top_dir_reason = Counter(dir_unclear_list).most_common(1)[0][0]
+        return "Unadjudicated_Direction_Unclear", top_dir_reason, parsed_analyses
     if null_count > 0:
         if any(a["analysisReason"] == "failed_non_inferiority" for a in parsed_analyses):
             return "Primary_Null", "failed_non_inferiority", parsed_analyses
@@ -1493,7 +2473,9 @@ def summarize_trial_primary_outcome(
     breakdown = {
         "totalPrimary": len(primary_outcomes),
         "positive": 0,
+        "comparatorFavored": 0,
         "null": 0,
+        "directionUnclear": 0,
         "unadjudicatedEfficacy": 0,
         "safetyOrPkExcluded": 0,
     }
@@ -1507,22 +2489,37 @@ def summarize_trial_primary_outcome(
             breakdown["safetyOrPkExcluded"] += 1
         elif out == "Primary_Positive":
             breakdown["positive"] += 1
+        elif out == "Primary_Comparator_Favored":
+            breakdown["comparatorFavored"] += 1
         elif out == "Primary_Null":
             breakdown["null"] += 1
+        elif out == "Unadjudicated_Direction_Unclear":
+            breakdown["directionUnclear"] += 1
         else:
             breakdown["unadjudicatedEfficacy"] += 1
 
-    eff_total = breakdown["positive"] + breakdown["null"] + breakdown["unadjudicatedEfficacy"]
+    eff_total = (
+        breakdown["positive"]
+        + breakdown["comparatorFavored"]
+        + breakdown["null"]
+        + breakdown["directionUnclear"]
+        + breakdown["unadjudicatedEfficacy"]
+    )
     if eff_total == 0:
         return "Unadjudicated_No_PValue", "all_primaries_safety_or_pk", breakdown
+
+    if breakdown["positive"] > 0 and breakdown["comparatorFavored"] > 0:
+        return "Unadjudicated_Direction_Unclear", "contradictory_coprimary_directions", breakdown
 
     if breakdown["positive"] > 0 and breakdown["null"] > 0:
         return "Unadjudicated_No_PValue", "contradictory_coprimaries", breakdown
 
-    if breakdown["positive"] > 0 and breakdown["unadjudicatedEfficacy"] > 0:
+    if breakdown["positive"] > 0 and (breakdown["unadjudicatedEfficacy"] > 0 or breakdown["directionUnclear"] > 0):
         return "Unadjudicated_No_PValue", "incomplete_coprimary_adjudication", breakdown
 
-    if breakdown["null"] > 0 and breakdown["unadjudicatedEfficacy"] > 0:
+    if (breakdown["null"] > 0 or breakdown["comparatorFavored"] > 0) and (
+        breakdown["unadjudicatedEfficacy"] > 0 or breakdown["directionUnclear"] > 0
+    ):
         return "Unadjudicated_No_PValue", "incomplete_coprimary_adjudication", breakdown
 
     if breakdown["positive"] == eff_total:
@@ -1537,6 +2534,18 @@ def summarize_trial_primary_outcome(
         )
         return "Primary_Positive", reason, breakdown
 
+    if breakdown["comparatorFavored"] > 0 and (breakdown["comparatorFavored"] + breakdown["null"]) == eff_total:
+        reason = (
+            "single_primary_comparator_favored"
+            if breakdown["totalPrimary"] == 1
+            else (
+                "all_efficacy_primaries_comparator_favored"
+                if breakdown["null"] == 0
+                else "comparator_favored_and_null_coprimaries"
+            )
+        )
+        return "Primary_Comparator_Favored", reason, breakdown
+
     if breakdown["null"] == eff_total:
         reason = (
             "single_primary_null"
@@ -1548,6 +2557,15 @@ def summarize_trial_primary_outcome(
             )
         )
         return "Primary_Null", reason, breakdown
+
+    if breakdown["directionUnclear"] > 0 and breakdown["unadjudicatedEfficacy"] == 0:
+        dir_reasons = [
+            po["adjudicationReason"]
+            for po in primary_outcomes
+            if po["primaryEndpointOutcome"] == "Unadjudicated_Direction_Unclear"
+        ]
+        top_reason = Counter(dir_reasons).most_common(1)[0][0] if dir_reasons else "direction_unclear"
+        return "Unadjudicated_Direction_Unclear", top_reason, breakdown
 
     # All efficacy primaries were unadjudicated
     eff_reasons = [
@@ -1599,8 +2617,9 @@ def parse_study_record(
         om_tf = om.get("timeFrame")
 
         hpo_map = map_primary_outcome_to_hpo(om_title, om_unit, clinical_hpo, exact_lookup)
+        v1_outcome = _adjudicate_primary_outcome_v1(om, hpo_map, is_single_arm_study=is_single_arm)
         ep_outcome, ep_reason, analyses = adjudicate_primary_outcome(
-            om, hpo_map, is_single_arm_study=is_single_arm
+            om, hpo_map, is_single_arm_study=is_single_arm, study=study
         )
         primary_outcomes.append({
             "title": om_title,
@@ -1610,6 +2629,7 @@ def parse_study_record(
             "analyses": analyses,
             "primaryEndpointOutcome": ep_outcome,
             "adjudicationReason": ep_reason,
+            "v1PrimaryEndpointOutcome": v1_outcome,
             "mappingStatus": hpo_map["mappingStatus"],
             "hpoId": hpo_map["hpoId"],
             "hpoLabel": hpo_map["hpoLabel"],
@@ -1745,10 +2765,34 @@ def parse_all_fetched_studies(
         for t in trials
         if any(
             po["mappingStatus"] == "mapped_single_hpo"
-            and po["primaryEndpointOutcome"] in ("Primary_Positive", "Primary_Null")
+            and po["primaryEndpointOutcome"] in ("Primary_Positive", "Primary_Comparator_Favored", "Primary_Null")
             for po in t["primaryOutcomes"]
         )
     )
+
+    # Exact v1 Primary_Positive -> v2 directionality transition audit
+    def _v1_pos_transitions(po_list: list[dict[str, Any]]) -> dict[str, Any]:
+        v1_pos = [po for po in po_list if po.get("v1PrimaryEndpointOutcome") == "Primary_Positive"]
+        v2_counts = Counter(po["primaryEndpointOutcome"] for po in v1_pos)
+        unclear_reasons = Counter(
+            po["adjudicationReason"]
+            for po in v1_pos
+            if po["primaryEndpointOutcome"] == "Unadjudicated_Direction_Unclear"
+        )
+        return {
+            "v1PrimaryPositiveTotal": len(v1_pos),
+            "v2PrimaryPositive": v2_counts.get("Primary_Positive", 0),
+            "v2PrimaryComparatorFavored": v2_counts.get("Primary_Comparator_Favored", 0),
+            "v2UnadjudicatedDirectionUnclear": v2_counts.get("Unadjudicated_Direction_Unclear", 0),
+            "v2PrimaryNull": v2_counts.get("Primary_Null", 0),
+            "v2UnadjudicatedNoPValue": v2_counts.get("Unadjudicated_No_PValue", 0),
+            "directionUnclearTopReasons": dict(unclear_reasons.most_common(15)),
+        }
+
+    v1_to_v2_transition = {
+        "allPrimaryOutcomes": _v1_pos_transitions(all_primaries),
+        "mappedSingleHpoPrimaryOutcomes": _v1_pos_transitions(mapped_primaries),
+    }
 
     rejection_ledger = {
         cat: mapping_counts.get(cat, 0) for cat in REJECTION_CATEGORIES
@@ -1785,19 +2829,26 @@ def parse_all_fetched_studies(
         "trialsWithMappedSingleHpoAndAdjudicatedPValue": trials_with_mapped_hpo_and_adjudicated,
         "primaryOutcomeAdjudication": {
             "Primary_Positive": po_outcome_counts.get("Primary_Positive", 0),
+            "Primary_Comparator_Favored": po_outcome_counts.get("Primary_Comparator_Favored", 0),
             "Primary_Null": po_outcome_counts.get("Primary_Null", 0),
+            "Unadjudicated_Direction_Unclear": po_outcome_counts.get("Unadjudicated_Direction_Unclear", 0),
             "Unadjudicated_No_PValue": po_outcome_counts.get("Unadjudicated_No_PValue", 0),
         },
         "mappedSingleHpoOutcomeAdjudication": {
             "Primary_Positive": mapped_po_outcome_counts.get("Primary_Positive", 0),
+            "Primary_Comparator_Favored": mapped_po_outcome_counts.get("Primary_Comparator_Favored", 0),
             "Primary_Null": mapped_po_outcome_counts.get("Primary_Null", 0),
+            "Unadjudicated_Direction_Unclear": mapped_po_outcome_counts.get("Unadjudicated_Direction_Unclear", 0),
             "Unadjudicated_No_PValue": mapped_po_outcome_counts.get("Unadjudicated_No_PValue", 0),
         },
         "trialLevelAdjudication": {
             "Primary_Positive": trial_outcome_counts.get("Primary_Positive", 0),
+            "Primary_Comparator_Favored": trial_outcome_counts.get("Primary_Comparator_Favored", 0),
             "Primary_Null": trial_outcome_counts.get("Primary_Null", 0),
+            "Unadjudicated_Direction_Unclear": trial_outcome_counts.get("Unadjudicated_Direction_Unclear", 0),
             "Unadjudicated_No_PValue": trial_outcome_counts.get("Unadjudicated_No_PValue", 0),
         },
+        "v1ToV2DirectionalityTransition": v1_to_v2_transition,
         "primaryAdjudicationReasons": dict(po_reason_counts.most_common()),
         "trialAdjudicationReasons": dict(trial_reason_counts.most_common()),
         "trialsByDecade": dict(decade_counts),
@@ -1811,6 +2862,8 @@ def parse_all_fetched_studies(
             "filterAdvanced": "AREA[HasResults]true",
             "requestedFields": CTGOV_FIELDS.split(","),
             "chunkCount": len(chunk_files),
+            "cacheDir": str(chunks_dir.parent),
+            "candidatesSha256": sha256_file(candidates_path),
             "fetchState": fetch_state,
             "hpoTermsSha256": sha256_file(hpo_terms_path),
             "candidatesSummary": cand_data["summary"],
@@ -1851,19 +2904,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--extract-candidates", action="store_true")
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--parse", action="store_true")
+    parser.add_argument(
+        "--readjudicate-cache",
+        action="store_true",
+        help="Replay directionality-checked v2 adjudication 100%% locally from cached CT.gov chunks without network access.",
+    )
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--ot-dir", type=Path, default=DEFAULT_OT_DIR)
     parser.add_argument("--curated-trials", type=Path, default=DEFAULT_CURATED_TRIALS)
     parser.add_argument("--hpo-terms", type=Path, default=DEFAULT_HPO_TERMS)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_OUT_DIR,
+        help="Read-only cache directory containing candidates.json and chunks/ for --readjudicate-cache.",
+    )
+    parser.add_argument(
+        "--v2-out-path",
+        type=Path,
+        default=DEFAULT_V2_OUT_DIR / "ctgov_primary_endpoints_v2.json",
+        help="Output JSON path for --readjudicate-cache (defaults to data/evidence/raw/ctgov-endpoints-v2/ctgov_primary_endpoints_v2.json).",
+    )
     parser.add_argument("--chunk-size", type=int, default=80)
     parser.add_argument("--sleep", type=float, default=0.25)
     parser.add_argument("--max-chunks", type=int, default=None)
     parser.add_argument("--refresh", action="store_true")
     args = parser.parse_args(argv)
 
-    if not any((args.extract_candidates, args.fetch, args.parse, args.all)):
-        parser.error("Specify at least one of --extract-candidates, --fetch, --parse, or --all")
+    if not any((args.extract_candidates, args.fetch, args.parse, args.readjudicate_cache, args.all)):
+        parser.error("Specify at least one of --extract-candidates, --fetch, --parse, --readjudicate-cache, or --all")
 
     candidates_path = args.out_dir / "candidates.json"
     chunks_dir = args.out_dir / "chunks"
@@ -1903,6 +2973,25 @@ def main(argv: list[str] | None = None) -> int:
         print("Content SHA-256:", res["contentSha256"], flush=True)
         print("Funnel:", json.dumps(res["funnel"], indent=2), flush=True)
         print("Rejection ledger:", json.dumps(res["rejectionLedger"], indent=2), flush=True)
+
+    if args.readjudicate_cache:
+        cache_candidates = args.cache_dir / "candidates.json"
+        cache_chunks = args.cache_dir / "chunks"
+        res = parse_all_fetched_studies(
+            candidates_path=cache_candidates,
+            chunks_dir=cache_chunks,
+            hpo_terms_path=args.hpo_terms,
+            out_path=args.v2_out_path,
+            curated_trials_path=args.curated_trials,
+        )
+        sha_path = args.v2_out_path.with_suffix(args.v2_out_path.suffix + ".sha256")
+        sha_path.write_text(f"{res['fileSha256']}  {args.v2_out_path.name}\n", encoding="utf-8")
+        print("Cache re-adjudication (v2) complete:", flush=True)
+        print("Output file:", res["outputPath"], flush=True)
+        print("File SHA-256:", res["fileSha256"], flush=True)
+        print("Content SHA-256:", res["contentSha256"], flush=True)
+        print("v1 -> v2 transition:", json.dumps(res["funnel"]["v1ToV2DirectionalityTransition"], indent=2), flush=True)
+        print("Funnel:", json.dumps(res["funnel"], indent=2), flush=True)
 
     return 0
 
