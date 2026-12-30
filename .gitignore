@@ -397,3 +397,6 @@ docs/research-recovery.md
 # The Python template's lib/ rule must not hide the frontend evidence engines.
 !frontend/src/lib/
 !frontend/src/lib/*.js
+
+# Rebuild locally from frozen external inputs.
+frontend/public/data/priority/
