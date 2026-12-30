@@ -37,6 +37,7 @@ function Record({row, d, m, column, state, change, q}) {
         <label>Clinical context · {matched.length} matching of {d.strata.length}
             <select value={s.id} onChange={e => setStratum(e.target.value)}>{matched.map(x =>
                 <option key={x.id} value={x.id}>{x.gene || 'No mapped gene'} · {label(x.inheritance)} · {x.mechanism || 'unresolved'} · {x.support}</option>)}</select></label>
+        {s.gene && <p><Link to={'/prioritize/mechanisms?q='+encodeURIComponent(s.gene)}>Compare mechanisms for {s.gene}</Link></p>}
         <p>{[s.consequence, s.modifier, s.variantTypes].filter(Boolean).join(' · ')}</p>
         {gene?.identityWarning && <p>{gene.identityWarning}</p>}
         {gene && <p>Gene context only · {gene.tx || 'transcript unknown'} · CDS {gene.cds ?? 'unknown'} · HI {gene.hi ?? 'unknown'} · TS {gene.ts ?? 'unknown'}. Zero does not establish dose safety.</p>}
@@ -165,8 +166,10 @@ export default function PriorityCensus() {
         return () => controller.abort();
     },[]);
     return <Layout><CustomHeader/><main className="pc-page">
+        <p><Link to="/prioritize/opportunities"><strong>UK DRI therapeutic shortlist →</strong></Link></p>
         <small>Therapeutic prioritisation / Evidence coverage</small>
         <h1>Rare disease census</h1>
+        <p><Link to="/prioritize/mechanisms">Browse shared mechanisms and allele evidence</Link></p>
         {loaded ? <Browser {...loaded}/> : loaded === false ?
             <p role="alert">Cannot verify this census. Use HTTPS or localhost and check the release files. <Link to="/discover">Open Discovery</Link></p> :
             <p role="status">Checking source records…</p>}

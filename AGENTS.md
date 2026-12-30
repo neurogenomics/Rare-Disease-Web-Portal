@@ -7,3 +7,5 @@
 - Exercise desktop and mobile navigation, positive-only enrichment views and exports, absent evidence and benchmark controls. Preserve gene-level versus individual-level scope.
 
 - For the therapeutic census follow [the release instructions](docs/priority-census.md). Keep source bytes, generated shards and decision panels outside Git. Verify the source lock, rerun the full matrix audit and test absent releases, gene-scoped filtering and both exports. Keep case labels and clinical outcomes out of the build.
+- Follow [the mechanism release guide](docs/mechanism-release.md) for /prioritize/mechanisms. Keep the census immutable, retain each evidence subset and run scripts.audit_mechanisms. Test competing families, export scope and missing manifests.
+- For /prioritize/opportunities follow [the decision view guide](docs/decision-view.md). Run functional_validation and the versioned release build. Verify missing data, scope, cell alternatives, trial ambiguity, activity and evidence filters. Preserve clinical and allele comparisons outside the prioritisation logic.

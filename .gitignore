@@ -403,7 +403,12 @@ frontend/public/data/priority/
 data/evidence/published/prioritisation.ndjson.gz
 frontend/src/data/evidence/prioritisationFramework.json
 
+# Optional class index built from the frozen therapeutic census.
+frontend/public/data/mechanisms/
+frontend/public/data/opportunities/
+
 # Local agent coordination notes (never commit).
 REVIEW-FROM-CODEX.md
+REVIEW-FROM-GEMINI.md
 CODEX-COORDINATION.local
 GEMINI-COORDINATION.local

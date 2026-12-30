@@ -18,6 +18,8 @@ const PublicationsPage = lazy(() => import('./pages/PublicationsPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 const GeneBrowserPage = lazy(() => import('./pages/GeneBrowserPage'));
 const EvidenceWorkbench = lazy(() => import('./pages/EvidenceWorkbench'));
+const Opportunities = lazy(() => import('./pages/Opportunities'));
+const Mechanisms = lazy(() => import('./pages/Mechanisms'));
 const PriorityCensus = lazy(() => import('./pages/PriorityCensus'));
 const DiscoveryPage = lazy(() => import('./pages/DiscoveryPage'));
 const BenchmarkPage = lazy(() => import('./pages/BenchmarkPage'));
@@ -58,6 +60,8 @@ function App() {
                 />
                 <Route path="/severity" element={<ExplorerRoute Page={SeverityPage} />} />
                 <Route path="/evidence" element={<EvidenceWorkbench />} />
+                <Route path="/prioritize/opportunities" element={<Opportunities />} />
+                <Route path="/prioritize/mechanisms" element={<Mechanisms />} />
                 <Route path="/prioritize/census" element={<PriorityCensus />} />
                 <Route path="/discover" element={<DiscoveryPage />} />
                 <Route path="/prioritize" element={<PrioritisationPage />} />
