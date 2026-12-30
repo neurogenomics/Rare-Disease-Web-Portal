@@ -2,6 +2,7 @@
 import json
 import re
 from collections import defaultdict
+from statistics import median
 from scripts.mechanism_alleles import STORE, RAW
 from scripts.priority.sources import digest
 
@@ -51,6 +52,34 @@ def brain_signal(h,c,fold=2):
     return h[0]>=1 and c[0]>=.001 and h[0]>=fold*h[2] and c[0]>=fold*c[3]
 
 
+def select_comparators(meta):
+    cols=defaultdict(list)
+    for r in meta:
+        n=r["celltype_name"]
+        if r["studies"]<3:
+            continue
+        if re.search("monocyte|macrophage|Kupffer",n,re.I):
+            if n.startswith("Brain:"):
+                cols["brain"].append(n)
+            elif n.startswith(("Liver:", "Lung:", "Skin of body:", "Large intestine:", "Heart:", "Bone marrow:", "Blood: CD", "Spleen:", "Kidney:", "Small intestine:")):
+                cols["system"].append(n)
+        elif n.startswith("Brain:") and re.search(" EC$|pericyte|vascular smooth",n,re.I):
+            cols["vascular"].append(n)
+        elif n.startswith("Brain:") and re.search("neuron|astrocyte|oligodendrocyte",n,re.I):
+            cols["neural"].append(n)
+        elif n.startswith("Brain:") and n!="Brain: Microglia":
+            cols["brainNonNeural"].append(n)
+    return cols
+
+
+def peripheral_diagnostics(microglia,peripheral_values):
+    vals=[v for v in peripheral_values if v is not None]
+    if not vals:
+        return dict(peripheralMedian=None,peripheralExceedingCount=0,peripheralTotalPopulations=0)
+    exceeding=0 if microglia is None else sum(1 for v in vals if v>microglia)
+    return dict(peripheralMedian=median(vals),peripheralExceedingCount=exceeding,peripheralTotalPopulations=len(vals))
+
+
 def profiles():
     import duckdb
     # Maxima deliberately test the strongest alternative, not an average over many tissues.
@@ -68,35 +97,24 @@ def profiles():
         seen[g].append(v)
     h={g:v[0] for g,v in seen.items() if len(v)==1}
     meta=json.loads((CW/"populations_metadata.json").read_text())
-    cols=defaultdict(list)
-    for r in meta:
-        n=r["celltype_name"]
-        if r["studies"]<3:
-            continue
-        if re.search("monocyte|macrophage|Kupffer",n,re.I):
-            if n.startswith("Brain:"):
-                cols["brain"].append(n)
-            elif n.startswith(("Liver:", "Lung:", "Skin of body:", "Large intestine:", "Heart:", "Bone marrow:", "Blood: CD", "Spleen:", "Kidney:", "Small intestine:")):
-                cols["system"].append(n)
-        elif n.startswith("Brain:") and re.search(" EC$|pericyte|vascular smooth",n,re.I):
-            cols["vascular"].append(n)
-        elif n.startswith("Brain:") and re.search("neuron|astrocyte|oligodendrocyte",n,re.I):
-            cols["neural"].append(n)
+    cols=select_comparators(meta)
     names=["Brain: Microglia"]+cols["system"]+cols["brain"]+cols["neural"]+cols["vascular"]
     query=','.join('"'+n.replace('"','""')+'"' for n in names)
     table=duckdb.execute('select gene,'+query+' from read_parquet(?)',[str(CW/"celltype_gene_CellWeaver_scBaseCount.parquet")])
-    c,vascular={},{}
+    c,vascular,diag={},{},{}
     for g,*v in table.fetchall():
         y=dict(zip(names,v,strict=True))
         peaks=[max(cols[k],key=y.get) for k in ("system","brain","neural")]
         vascular[g]=max(y[n] for n in cols["vascular"])
         c[g]=[v[0],*[y[n] for n in peaks],peaks[0]]
+        diag[g]=peripheral_diagnostics(v[0],[y[n] for n in cols["system"]])
     out={}
     for g in sorted(set(c)|set(h)):
         a,b=h.get(g),c.get(g)
         flags=[contrast(a,b,k) for k in (1.5,2,3)]
         within=[brain_signal(a,b,k) for k in (1.5,2,3)]
-        out[g]=dict(hpa=a,cw=b,vascular=vascular.get(g),within=within,call=flags[1],stable=len(set(flags))==1,sensitivity=flags)
+        d=diag.get(g) or dict(peripheralMedian=None,peripheralExceedingCount=0,peripheralTotalPopulations=0)
+        out[g]=dict(hpa=a,cw=b,vascular=vascular.get(g),within=within,call=flags[1],stable=len(set(flags))==1,sensitivity=flags,**d)
     return dict(cells=out,comparators=cols)
 
 

@@ -1,7 +1,9 @@
 import io
 import unittest
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
 from scripts.priority.build import tally
-from scripts.priority.census import parse_term
+from scripts.priority.census import ingest, parse_term
 from scripts.priority.rules import classify, data_strata, matrix, ROUTES, ROUTE_MAP
 from scripts.priority.variants import summarise, linked_ids
 
@@ -60,3 +62,59 @@ class PriorityTests(unittest.TestCase):
         self.assertEqual(matrix(gain)[pos], "?")
         for change in ({"inheritance":"biallelic_autosomal"}, {"modifier":"typically mosaic"}):
             self.assertEqual(matrix({**loss, **change})[pos], "?")
+
+    def test_dosage_gain_routes_not_inverted(self):
+        test = lambda r, m, f=None: classify(ROUTE_MAP[r], m, f or {})
+        self.assertEqual(test("mutant-selective", "dosage gain"), "?")
+        self.assertEqual(test("silence-replace", "dosage gain"), "?")
+        self.assertEqual(test("rnase-h", "dosage gain"), "h")
+        self.assertEqual(test("sirna", "dosage gain"), "h")
+        self.assertIn("reserve", ROUTE_MAP["rnase-h"].requires.split())
+        self.assertIn("reserve", ROUTE_MAP["sirna"].requires.split())
+        self.assertEqual(test("rnase-h", "dosage gain", {"reserve": False}), "x")
+        self.assertEqual(test("disruption", "dosage gain"), "?")
+        self.assertEqual(test("rnase-h", "gain of function"), "?")
+        self.assertEqual(test("sirna", "gain of function"), "?")
+        self.assertEqual(test("mutant-selective", "gain of function"), "h")
+        self.assertEqual(test("silence-replace", "toxic RNA"), "?")
+        self.assertEqual(test("antagonist", "toxic RNA"), "?")
+
+    def test_census_inheritance_schema_is_uniform(self):
+        history_node = ET.fromstring(
+            "<Disorder><OrphaCode>99</OrphaCode><Name>Demo</Name>"
+            "<TypeOfInheritanceList><TypeOfInheritance><Name>Autosomal dominant</Name></TypeOfInheritance>"
+            "</TypeOfInheritanceList><AverageAgeOfOnsetList><AverageAgeOfOnset><Name>Adult</Name>"
+            "</AverageAgeOfOnset></AverageAgeOfOnsetList></Disorder>"
+        )
+        hpoa_rows = [
+            dict(database_id="ORPHA:99", disease_name="Demo", hpo_id="HP:0000006", frequency="",
+                 onset="", reference="ORPHA:99", evidence="IEA", sex="", modifier="", qualifier="", aspect="I"),
+            dict(database_id="ORPHA:99", disease_name="Demo", hpo_id="HP:0001250", frequency="",
+                 onset="", reference="ORPHA:99", evidence="IEA", sex="", modifier="", qualifier="", aspect="P"),
+        ]
+        gencc_rows = [dict(disease_curie="MONDO:0000099", disease_title="Demo", gene_symbol="LMNB1",
+                           uuid="u1", classification_title="Strong", moi_title="Autosomal dominant",
+                           gene_curie="HGNC:6637", disease_original_curie="ORPHA:99")]
+        g2p_rows = [dict(**{"g2p id": "G2P1", "disease name": "Demo", "disease MONDO": "MONDO:0000099",
+                            "disease mim": "", "phenotypes": "", "gene symbol": "LMNB1", "confidence": "strong",
+                            "molecular mechanism support": "evidence", "allelic requirement": "monoallelic_autosomal",
+                            "variant consequence": "increased gene product level", "molecular mechanism": "dosage gain",
+                            "hgnc id": "6637", "variant types": "", "cross cutting modifier": "", "publications": ""})]
+
+        def fake_disorders(name):
+            return [("ORPHA:99", history_node)] if name == "history.xml" else []
+
+        def fake_rows(name, delimiter="\t"):
+            return {"phenotype.hpoa": hpoa_rows, "gencc.tsv": gencc_rows, "g2p.csv": g2p_rows}[name]
+
+        with patch("scripts.priority.census.mondo", return_value=[("MONDO:0000099", "Demo", False, ["rare"], ["ORPHA:99"])]), \
+             patch("scripts.priority.census.disorders", side_effect=fake_disorders), \
+             patch("scripts.priority.census.rows", side_effect=fake_rows), \
+             patch("scripts.priority.census.gzip.open", return_value=io.StringIO("disease_id\tgene_symbol\tncbi_gene_id\n")):
+            data, _ = ingest()
+        rec = data["ORPHA:99"]
+        self.assertEqual(rec["orphaInheritance"], ["Autosomal dominant"])
+        self.assertTrue(all(isinstance(x, str) for x in rec["orphaInheritance"]))
+        self.assertEqual(len(rec["inheritance"]), 1)
+        self.assertTrue(all(isinstance(x, list) for x in rec["inheritance"]))
+        self.assertEqual(rec["inheritance"][0][0], "HP:0000006")

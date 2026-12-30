@@ -4,6 +4,7 @@ import {Link,useSearchParams} from 'react-router-dom';
 import {Layout} from 'antd';
 import CustomHeader from '../components/utilities/Header';
 import CustomFooter from '../components/utilities/Footer';
+import PrioritizeSubnav from '../components/prioritize/PrioritizeSubnav';
 import {readRelease} from '../lib/priorityCensus';
 import {downloadData} from '../lib/evidenceModel';
 import {labels,reviewRows} from '../lib/opportunities';
@@ -26,6 +27,7 @@ function Expression({p}) {
             </div>)}<small>Peripheral peak · {v.at(-1)}</small></>:<p>Missing reference</p>}</div>)}
         <p>Each plot has its own scale. Brain myeloid is the strongest competing macrophage or monocyte label. It cannot separate brain borders from infiltrating cells. Healthy expression alone cannot assign causality.</p>
         <p>{p.within[1]?'Microglia exceed the other neural peaks by at least 2× in both references.':'The within-brain 2× comparison is incomplete or below threshold.'} CellWeaver brain vascular peak · {fmt(p.vascular)}.</p>
+        {p.peripheralTotalPopulations > 0 && <p className="op-diag">Peripheral max-of-{p.peripheralTotalPopulations} diagnostic · median {fmt(p.peripheralMedian)} · {p.peripheralExceedingCount}/{p.peripheralTotalPopulations} peripheral populations exceed microglia.</p>}
     </section>;
 }
 
@@ -129,6 +131,17 @@ export default function Opportunities(){
         }).catch(()=>{if(!signal.aborted)set(false);});
         return ()=>c.abort();
     },[]);
-    return <Layout><CustomHeader/><main className="op-page"><small>UK DRI · Therapeutic opportunities</small><h1>Rare neurodegeneration</h1>
-    {result?<Board {...result}/>:<p role="status">{result===false?'No verified research release.':'Verifying evidence…'}</p>}</main><CustomFooter/></Layout>;
+    return <Layout className="op-shell"><CustomHeader activePageKey="prioritize"/><main className="op-page">
+        <PrioritizeSubnav />
+        <header className="op-exec-header">
+            <div className="op-exec-left">
+                <div className="op-exec-title-row">
+                    <span className="op-kicker">UK DRI · Therapeutic Opportunities</span>
+                    <h1>Rare Neurodegeneration</h1>
+                </div>
+                <p>Genetically supported rare neurodegenerative indications paired with microglial vs. peripheral myeloid contrasts, ClinicalTrials.gov scans, and focused mechanism reviews.</p>
+            </div>
+        </header>
+        {result?<Board {...result}/>:<p role="status">{result===false?'No verified research release.':'Verifying evidence…'}</p>}
+    </main><CustomFooter/></Layout>;
 }

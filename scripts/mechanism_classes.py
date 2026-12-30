@@ -174,7 +174,7 @@ def build_classes(ds, allele_rows):
                 anchor = "OMIM:"+mim if mim.isdigit() else key
                 if not compatible_id(g,s,mane):
                     missing["g2pWithoutVerifiedManeIdentity"] += 1
-                    anchor=key
+                    continue
                 add(anchor,g,e,s["inheritance"],key,"class",key,
                     detail=r["molecular mechanism categorisation"],consequence=s["consequence"],
                     modifier=s.get("modifier",""),variants=s.get("variantTypes",""),support=s["support"],

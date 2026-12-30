@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Drawer } from 'antd';
 import CustomHeader from '../components/utilities/Header.jsx';
 import CustomFooter from '../components/utilities/Footer.jsx';
+import PrioritizeSubnav from '../components/prioritize/PrioritizeSubnav.jsx';
 import {
   BENCHMARK_TRAP_GENES,
   CLAIM_META,
@@ -1054,6 +1055,7 @@ export default function PrioritisationPage() {
     <div className="pr-page">
       <CustomHeader activePageKey="prioritize" />
       <main className="pr-main">
+        <PrioritizeSubnav />
         {/* Compact Cosmic Executive Header */}
         <header className="pr-exec-header">
           <div className="pr-exec-left">
@@ -1066,9 +1068,6 @@ export default function PrioritisationPage() {
             </p>
           </div>
           <div className="pr-hero-actions">
-            <Link to="/prioritize/census" className="pr-btn pr-btn-dark">
-              Rare Disease Census →
-            </Link>
             <button type="button" className="pr-btn pr-btn-dark" onClick={handleExportCsv} disabled={!framework}>
               Export CSV
             </button>

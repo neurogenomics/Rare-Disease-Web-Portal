@@ -1,9 +1,10 @@
+import io
 import unittest
 from unittest.mock import patch
 
 from scripts.audit_mechanisms import call, withheld_source
-from scripts.mechanism_alleles import slots, consider, stop_exon
-from scripts.mechanism_classes import programmes, recurrence, scoped_entity
+from scripts.mechanism_alleles import slots, consider, stop_exon, classify_truncating_nmd_context
+from scripts.mechanism_classes import build_classes, programmes, recurrence, scoped_entity
 from scripts.mechanism_channels import predict, score, channel_test
 
 
@@ -35,6 +36,63 @@ class DiseaseScope(unittest.TestCase):
                                (plus,311,150),(plus,299,180),([],123,190),
                                ([(1,408,"+"),(600,700,"+")],190,190)]:
             self.assertIsNone(stop_exon(blocks,pos,c))
+
+    def test_truncating_nmd_context_helper(self):
+        foxg1 = [(28766000, 28767500, "+")]
+        for kind in ("frameshift", "prematureStop"):
+            res = classify_truncating_nmd_context(foxg1, 28766500, 420, kind=kind)
+            self.assertEqual(res["status"], "nmd_escape_persistent_truncation")
+            self.assertEqual(res["exon"], 1)
+            self.assertEqual(res["reason"], "single_exon_gene")
+        plus = [(101, 200, "+"), (301, 380, "+"), (501, 660, "+")]
+        fs_nmd = classify_truncating_nmd_context(plus, 315, 160, kind="frameshift")
+        self.assertEqual(fs_nmd["status"], "nmd_predicted")
+        self.assertEqual(fs_nmd["exon"], 2)
+        penult = classify_truncating_nmd_context(plus, 350, 180, kind="frameshift")
+        self.assertEqual(penult["status"], "nmd_escape_persistent_truncation")
+        self.assertEqual(penult["exon"], 2)
+        self.assertEqual(penult["reason"], "within_55nt_of_final_junction")
+        last_ex = classify_truncating_nmd_context(plus, 540, 220, kind="prematureStop")
+        self.assertEqual(last_ex["status"], "nmd_escape_persistent_truncation")
+        self.assertEqual(last_ex["exon"], 3)
+        long_ex = classify_truncating_nmd_context([(1, 408, "+"), (600, 700, "+")], 190, 190, kind="frameshift")
+        self.assertEqual(long_ex["status"], "nmd_escape_persistent_truncation")
+        self.assertEqual(long_ex["reason"], "long_exon_gt_407bp")
+        missing = classify_truncating_nmd_context([], 123, 190, kind="frameshift")
+        self.assertEqual(missing["status"], "unknown")
+        self.assertIsNone(missing["exon"])
+
+    def test_unverified_g2p_excluded_from_mechanism_classes(self):
+        mane = {"G1": {"HGNC_ID": "HGNC:1", "#NCBI_GeneID": "GeneID:1"}}
+        g2p_rows = [
+            {"g2p id": "G2P_OK", "disease mim": "100", "molecular mechanism categorisation": "",
+             "publications": "111", "molecular mechanism evidence": ""},
+            {"g2p id": "G2P_BAD", "disease mim": "200", "molecular mechanism categorisation": "",
+             "publications": "222", "molecular mechanism evidence": ""},
+        ]
+        ds = {
+            "G2P_OK": {
+                "entity": "MONDO:1", "names": {"G2P": "Verified"}, "genes": {}, "links": [], "inheritance": [],
+                "strata": [dict(mechanism="loss of function", gene="G1", hgnc="HGNC:1",
+                                inheritance="monoallelic_autosomal", consequence="absent gene product",
+                                support="evidence", conflict=False, assertions=["G2P_OK"])],
+            },
+            "G2P_BAD": {
+                "entity": "MONDO:2", "names": {"G2P": "Unverified"}, "genes": {}, "links": [], "inheritance": [],
+                "strata": [dict(mechanism="loss of function", gene="G1", hgnc="HGNC:999",
+                                inheritance="monoallelic_autosomal", consequence="absent gene product",
+                                support="evidence", conflict=False, assertions=["G2P_BAD"])],
+            },
+        }
+        dosage_buf = io.StringIO("#Gene Symbol\tGene ID\tHaploinsufficiency Score\tTriplosensitivity Score\n")
+        with patch("scripts.mechanism_classes.genes", return_value=mane), \
+             patch("scripts.mechanism_classes.rows", return_value=g2p_rows), \
+             patch("scripts.mechanism_classes.disorders", return_value=[]), \
+             patch("scripts.mechanism_classes.DOSAGE") as mock_dosage:
+            mock_dosage.open.return_value = dosage_buf
+            records, missing = build_classes(ds, [])
+        self.assertEqual(missing["g2pWithoutVerifiedManeIdentity"], 1)
+        self.assertEqual([r["scope"] for r in records], ["G2P_OK"])
 
     def test_independent_stop_alleles(self):
         a=dict(exon=1,transcript="T.1",key="K")
