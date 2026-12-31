@@ -16,6 +16,15 @@ export const COMPETITION_TIER_LABELS = {
     occupied_approved_exact: 'Occupied: approved therapy exists',
 };
 
+export const ONSET_WINDOW_LABELS = {
+    adolescent_or_adult: 'Adolescent / Adult onset (wide postnatal window)',
+    childhood_postnatal: 'Childhood onset (postnatal window)',
+    infancy_postnatal: 'Infancy onset (early / newborn window)',
+    antenatal_or_neonatal: 'Antenatal / Neonatal onset (irreversibility risk)',
+    all_ages: 'All ages',
+    unknown: 'Unmapped onset',
+};
+
 export const DELIVERY_LABELS = {
     T1a_Secreted_Extracellular: 'T1a · Secreted extracellular (mAb / protein / depot)',
     T1b_Lysosomal_CrossCorrectable: 'T1b · Lysosomal (ERT / BBB-shuttle / HSC)',
@@ -39,6 +48,8 @@ export function parseIndexRows(rawRows) {
             unoccupiedOT, nVariants, cdsBp, paralogCount, exonIneligible, shard,
             competitionTier, strictWhiteSpace, biologicWhiteSpace,
             koHomLethal, mpNeuroMicroMyelinLys, tgWtOverexpToxicity, zfinPhenoCount,
+            onsetWindow, prevalenceClass, hpaPlasmaVerified, crisprCoreEssential,
+            mavedbDmsCount, totalModelSpecies, pathwayNeighborCount,
         ] = row;
         if (!id || !gene || !entity || !shard) throw new Error('Malformed biologics index row');
         return {
@@ -67,6 +78,13 @@ export function parseIndexRows(rawRows) {
             mpNeuroMicroMyelinLys: Boolean(mpNeuroMicroMyelinLys),
             tgWtOverexpToxicity: Boolean(tgWtOverexpToxicity),
             zfinPhenoCount: Number(zfinPhenoCount) || 0,
+            onsetWindow: onsetWindow || 'unknown',
+            prevalenceClass: prevalenceClass || '',
+            hpaPlasmaVerified: Boolean(hpaPlasmaVerified),
+            crisprCoreEssential: Boolean(crisprCoreEssential),
+            mavedbDmsCount: Number(mavedbDmsCount) || 0,
+            totalModelSpecies: Number(totalModelSpecies) || 0,
+            pathwayNeighborCount: Number(pathwayNeighborCount) || 0,
         };
     });
 }
@@ -78,11 +96,14 @@ export function filterBiologicsRows(rows, {
     delivery = '',
     route = '',
     competitionTier = '',
+    onsetWindow = '',
     unoccupiedOnly = false,
     strictWhiteSpaceOnly = false,
     biologicWhiteSpaceOnly = false,
     mouseNeuroPhenocopyOnly = false,
     excludeWtOverexpTox = false,
+    plasmaVerifiedOnly = false,
+    dmsAssayOnly = false,
     paralogOnly = false,
 } = {}) {
     const query = q.trim().toUpperCase();
@@ -92,11 +113,14 @@ export function filterBiologicsRows(rows, {
         if (delivery && r.deliveryTier !== delivery) return false;
         if (route && r.safetyRoute !== route) return false;
         if (competitionTier && r.competitionTier !== competitionTier) return false;
+        if (onsetWindow && r.onsetWindow !== onsetWindow) return false;
         if (unoccupiedOnly && !r.unoccupiedOT) return false;
         if (strictWhiteSpaceOnly && !r.strictWhiteSpace) return false;
         if (biologicWhiteSpaceOnly && !r.biologicWhiteSpace) return false;
         if (mouseNeuroPhenocopyOnly && !r.mpNeuroMicroMyelinLys) return false;
         if (excludeWtOverexpTox && r.tgWtOverexpToxicity) return false;
+        if (plasmaVerifiedOnly && !r.hpaPlasmaVerified) return false;
+        if (dmsAssayOnly && r.mavedbDmsCount <= 0) return false;
         if (paralogOnly && r.paralogCount <= 0) return false;
         if (!query) return true;
         return (
@@ -134,6 +158,8 @@ export function toBiologicsCsv(rows) {
         'safety_route', 'delivery_tier', 'eligible_modalities', 'active_gates',
         'unoccupied_opentargets', 'competition_tier', 'strict_white_space', 'biologic_white_space',
         'mouse_ko_hom_lethal', 'mouse_ko_neuro_micro_myelin_lys', 'mouse_wt_overexp_tox', 'zfin_pheno_count',
+        'orphadata_onset_window', 'orphadata_prevalence', 'hpa_plasma_verified', 'crispr_core_essential',
+        'mavedb_dms_count', 'model_species_count', 'reactome_bypass_neighbors',
         'clinvar_variants', 'cds_bp', 'tight_paralogs',
     ];
     const esc = (v) => {
@@ -150,6 +176,8 @@ export function toBiologicsCsv(rows) {
             r.strictWhiteSpace ? 'true' : 'false', r.biologicWhiteSpace ? 'true' : 'false',
             r.koHomLethal ? 'true' : 'false', r.mpNeuroMicroMyelinLys ? 'true' : 'false',
             r.tgWtOverexpToxicity ? 'true' : 'false', r.zfinPhenoCount,
+            r.onsetWindow, r.prevalenceClass, r.hpaPlasmaVerified ? 'true' : 'false',
+            r.crisprCoreEssential ? 'true' : 'false', r.mavedbDmsCount, r.totalModelSpecies, r.pathwayNeighborCount,
             r.nVariants, r.cdsBp, r.paralogCount,
         ].map(esc).join(','));
     }

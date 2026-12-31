@@ -97,6 +97,7 @@ def load_gnomad(path: Path) -> dict[str, dict]:
                 lof_oe=flt("lof.oe"), loeuf=flt("lof.oe_ci.upper"),
                 pLI=flt("lof.pLI"), pRec=flt("lof.pRec"), pNull=flt("lof.pNull"),
                 lof_z=flt("lof.z_score"), mis_oe=flt("mis.oe"), mis_z=flt("mis.z_score"),
+                mis_pphen_oe=flt("mis_pphen.oe"),
             )
     return out
 

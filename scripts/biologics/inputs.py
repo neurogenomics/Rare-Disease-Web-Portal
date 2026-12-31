@@ -79,6 +79,25 @@ def resolve_input_paths() -> dict[str, Path]:
         "comp/opentargets_26_12_pipeline.json.gz": BIOLOGICS_RAW / "comp/opentargets_26_12_pipeline.json.gz",
         "comp/ctgov_all_biologics.json.gz": BIOLOGICS_RAW / "comp/ctgov_all_biologics.json.gz",
         "comp/europepmc_neuro_microglia_preclinical.json": BIOLOGICS_RAW / "comp/europepmc_neuro_microglia_preclinical.json",
+        # Enriched structural, cellular essentiality, expression, epidemiology, 6-species, DMS & NIH grant atlases
+        "enriched/complexportal_9606.tsv": BIOLOGICS_RAW / "enriched/complexportal_9606.tsv",
+        "enriched/AlphaMissense_gene_hg38.tsv.gz": BIOLOGICS_RAW / "enriched/AlphaMissense_gene_hg38.tsv.gz",
+        "enriched/sanger_binaryDepScores.tsv.zip": BIOLOGICS_RAW / "enriched/sanger_binaryDepScores.tsv.zip",
+        "enriched/uniprot_structural_ext.tsv.gz": BIOLOGICS_RAW / "enriched/uniprot_structural_ext.tsv.gz",
+        "enriched/gtex_v8_gene_median_tpm.gct.gz": BIOLOGICS_RAW / "enriched/gtex_v8_gene_median_tpm.gct.gz",
+        "enriched/proteinatlas.tsv.zip": BIOLOGICS_RAW / "enriched/proteinatlas.tsv.zip",
+        "enriched/impc_genotype_phenotype.csv.gz": BIOLOGICS_RAW / "enriched/impc_genotype_phenotype.csv.gz",
+        "enriched/agr_ORTHOLOGY-ALLIANCE_COMBINED.tsv.gz": BIOLOGICS_RAW / "enriched/agr_ORTHOLOGY-ALLIANCE_COMBINED.tsv.gz",
+        "enriched/agr_PHENOTYPE_RGD.json.gz": BIOLOGICS_RAW / "enriched/agr_PHENOTYPE_RGD.json.gz",
+        "enriched/agr_PHENOTYPE_FB.json.gz": BIOLOGICS_RAW / "enriched/agr_PHENOTYPE_FB.json.gz",
+        "enriched/agr_PHENOTYPE_WB.json.gz": BIOLOGICS_RAW / "enriched/agr_PHENOTYPE_WB.json.gz",
+        "enriched/agr_PHENOTYPE_SGD.json.gz": BIOLOGICS_RAW / "enriched/agr_PHENOTYPE_SGD.json.gz",
+        "enriched/orphadata_en_product9_prev.xml": BIOLOGICS_RAW / "enriched/orphadata_en_product9_prev.xml",
+        "enriched/orphadata_en_product9_ages.xml": BIOLOGICS_RAW / "enriched/orphadata_en_product9_ages.xml",
+        "enriched/orphadata_en_product6.xml": BIOLOGICS_RAW / "enriched/orphadata_en_product6.xml",
+        "enriched/mavedb_experiments.json": BIOLOGICS_RAW / "enriched/mavedb_experiments.json",
+        "enriched/nih_reporter_biologics_grants.json": BIOLOGICS_RAW / "enriched/nih_reporter_biologics_grants.json",
+        "enriched/reactome_pathway_neighbors.json.gz": BIOLOGICS_RAW / "enriched/reactome_pathway_neighbors.json.gz",
     }
 
 

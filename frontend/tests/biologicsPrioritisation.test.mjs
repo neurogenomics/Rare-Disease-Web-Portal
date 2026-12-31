@@ -15,6 +15,7 @@ const SAMPLE_RAW = [
         ['extracellular_mab_antagonist_lytac', 'hepatic_galnac_sirna_lnp_ko'],
         ['gate4DominantNegativeGuard'], false, 140, 441, 0, false, 'shards/0.json',
         'occupied_approved_exact', false, false, false, false, false, 0,
+        'adolescent_or_adult', '1-9 / 1 000 000', true, false, 1, 1, 0,
     ],
     [
         'id2', 'CTSF', 'MONDO:0014000', 'Neuronal ceroid lipofuscinosis 13', ['loss of function'],
@@ -22,6 +23,7 @@ const SAMPLE_RAW = [
         ['single_aav_gene_addition', 'lysosomal_ert_bbb_shuttle'],
         ['gate3IntactAlleleAbsent'], true, 21, 1455, 2, false, 'shards/0.json',
         'unverified_white_space', true, true, true, true, false, 0,
+        'adolescent_or_adult', '<1 / 1 000 000', true, false, 0, 2, 0,
     ],
     [
         'id3', 'MECP2', 'MONDO:0010726', 'Rett syndrome', ['loss of function'],
@@ -29,6 +31,7 @@ const SAMPLE_RAW = [
         ['splice_correcting_aso'],
         ['gate1UpperDosageCeiling'], false, 300, 1461, 0, false, 'shards/0.json',
         'occupied_clinical_biologic_exact', false, false, true, false, true, 41,
+        'infancy_postnatal', '1-9 / 100 000', false, false, 0, 3, 2,
     ],
 ];
 
@@ -37,17 +40,23 @@ test('parseIndexRows parses valid rows and rejects malformed records', () => {
     assert.equal(rows.length, 3);
     assert.equal(rows[0].gene, 'TTR');
     assert.equal(rows[1].strictWhiteSpace, true);
+    assert.equal(rows[1].onsetWindow, 'adolescent_or_adult');
+    assert.equal(rows[1].hpaPlasmaVerified, true);
     assert.equal(rows[2].tgWtOverexpToxicity, true);
     assert.equal(rows[2].zfinPhenoCount, 41);
+    assert.equal(rows[2].pathwayNeighborCount, 2);
     assert.throws(() => parseIndexRows([['', '', '', '']]));
 });
 
-test('filterBiologicsRows scopes by modality, gate, competition tier, white space, and MPO flags', () => {
+test('filterBiologicsRows scopes by modality, gate, competition tier, white space, onset, plasma, DMS, and MPO flags', () => {
     const rows = parseIndexRows(SAMPLE_RAW);
     assert.equal(filterBiologicsRows(rows, { modality: 'hepatic_galnac_sirna_lnp_ko' }).length, 1);
     assert.equal(filterBiologicsRows(rows, { gate: 'gate3IntactAlleleAbsent' })[0].gene, 'CTSF');
     assert.equal(filterBiologicsRows(rows, { strictWhiteSpaceOnly: true }).length, 1);
     assert.equal(filterBiologicsRows(rows, { competitionTier: 'occupied_approved_exact' })[0].gene, 'TTR');
+    assert.equal(filterBiologicsRows(rows, { onsetWindow: 'infancy_postnatal' })[0].gene, 'MECP2');
+    assert.equal(filterBiologicsRows(rows, { plasmaVerifiedOnly: true }).length, 2);
+    assert.equal(filterBiologicsRows(rows, { dmsAssayOnly: true })[0].gene, 'TTR');
     assert.equal(filterBiologicsRows(rows, { mouseNeuroPhenocopyOnly: true })[0].gene, 'CTSF');
     assert.equal(filterBiologicsRows(rows, { excludeWtOverexpTox: true }).length, 2);
     assert.equal(filterBiologicsRows(rows, { paralogOnly: true })[0].gene, 'CTSF');
@@ -64,6 +73,6 @@ test('summarizeByModality and toBiologicsCsv preserve counts and scoped columns'
     assert.equal(aav.strictWhiteSpace, 1);
 
     const csv = toBiologicsCsv(rows);
-    assert.match(csv, /competition_tier,strict_white_space,biologic_white_space,mouse_ko_hom_lethal/);
+    assert.match(csv, /orphadata_onset_window,orphadata_prevalence,hpa_plasma_verified/);
     assert.match(csv, /CTSF,MONDO:0014000/);
 });

@@ -209,20 +209,49 @@ def build_six_claims(
     unoccupied_ot: bool,
     competition: dict | None = None,
     cross_species: dict | None = None,
+    enriched: dict | None = None,
 ) -> dict:
     """Export 6 independent, non-collapsed claims (never multiplied or averaged into a composite score)."""
     cs = cross_species or {}
     comp = competition or {}
+    enr = enriched or {}
     mech_status = "unknown" if (conflict or multi_family or safety_route["abstain"]) else "supported"
     tg_overexp = bool(cs.get("tgWtOverexpToxicity"))
+    crispr_core = bool(enr.get("crisprCoreEssential"))
     dir_status = (
         "unknown"
         if (conflict or multi_family or gates["gate1UpperDosageCeiling"] or gates["gate2FragileWtReserve"] or gates["gate4DominantNegativeGuard"] or tg_overexp)
         else "supported"
     )
     fetal_risk = topo.get("fetalMaxPct", 0) >= 0.90 and topo.get("fetalExcess", 0) >= 0.15
-    stage_status = "unknown"
+    onset_win = (enr.get("orphadata") or {}).get("onsetWindow", "unknown")
+    onset_ages = (enr.get("orphadata") or {}).get("onsetAges") or []
+    if onset_win in ("adolescent_or_adult", "childhood_postnatal") and not fetal_risk:
+        stage_status = "supported"
+        stage_note = f"Orphadata postnatal onset ({', '.join(onset_ages[:3])}) — wide presymptomatic/early-symptomatic treatment window"
+    elif onset_win == "infancy_postnatal" and not fetal_risk:
+        stage_status = "unknown"
+        stage_note = f"Orphadata infancy onset ({', '.join(onset_ages[:3])}) — requires early/newborn intervention window"
+    elif onset_win == "antenatal_or_neonatal" or fetal_risk:
+        stage_status = "unknown"
+        parts = []
+        if onset_win == "antenatal_or_neonatal":
+            parts.append(f"Orphadata antenatal/neonatal onset ({', '.join(onset_ages[:3])})")
+        if fetal_risk:
+            parts.append("fetal-dominant HCL expression")
+        stage_note = "; ".join(parts) + " — high risk of irreversible developmental pathology"
+    else:
+        stage_status = "unknown"
+        stage_note = f"Orphadata onset: {', '.join(onset_ages[:3])}" if onset_ages else "Postnatal reversibility unverified"
+
     delivery_status = "supported" if delivery_tier.startswith(("T1a_", "T1b_", "T1c_Membrane_ECD_Systemic", "T2a_", "T2b_", "T3_")) else "unknown"
+    del_notes = [f"Primary tier: {delivery_tier}"]
+    if enr.get("hpaPlasmaVerified"):
+        del_notes.append(f"HPA plasma-verified protein (MS={enr.get('hpaBloodMsPgL') or 'IM'} pg/L)")
+    if topo.get("brainNeuralPct", 0) >= 0.90 and topo.get("heartCardioPct", 0) >= 0.90:
+        del_notes.append("dual Brain+Heart scRNA flag")
+    elif enr.get("gtexBrainHeartDual"):
+        del_notes.append(f"GTEx Brain/Heart={enr.get('gtexBrainMaxTpm')}/{enr.get('gtexHeartMaxTpm')} TPM")
 
     mech_extras = []
     if cs.get("mpNeurodegen"):
@@ -232,7 +261,9 @@ def build_six_claims(
     if cs.get("koHetPhenoCount", 0) > 0:
         mech_extras.append(f"mouse Het-KO+{cs['koHetPhenoCount']}")
     if cs.get("zfinPhenoCount", 0) > 0:
-        mech_extras.append(f"ZFIN zebrafish ({cs['zfinPhenoCount']} terms)")
+        mech_extras.append(f"ZFIN ({cs['zfinPhenoCount']})")
+    if enr.get("mavedbDmsCount", 0) > 0:
+        mech_extras.append(f"MaveDB DMS ({enr['mavedbDmsCount']} assays)")
 
     dir_notes = []
     if dir_status == "unknown":
@@ -241,23 +272,30 @@ def build_six_claims(
         dir_notes.append("No human safety-gate contradiction observed")
     if tg_overexp:
         dir_notes.append(f"Mouse WT transgenic overexpression toxicity ({cs.get('tgWtOverexpPhenoCount', 0)} MP terms) — enforce upper dosage ceiling")
+    if crispr_core:
+        dir_notes.append(f"Sanger CRISPR core cell-essential ({enr.get('crisprEssentialFrac', 0):.0%} of cell lines) — avoid permanent complete KO")
     elif cs.get("koHomLethal"):
         dir_notes.append("Mouse Hom-KO lethal — caution for irreversible permanent knockdown")
 
     comp_tier = comp.get("tier")
+    prev_cls = (enr.get("orphadata") or {}).get("prevalenceClass")
+    prev_tag = f" [Orphadata prevalence: {prev_cls}]" if prev_cls else ""
+    nih_active = (enr.get("nihGrants") or {}).get("activeGrants", 0)
+    nih_tag = f" · NIH RePORTER: {nih_active} active grant(s) flagged" if nih_active else ""
+
     if comp_tier == "occupied_approved_exact":
-        inc_note = "Occupied — approved therapy exists for this target/disease (OT 26.12 / curated)"
+        inc_note = "Occupied — approved therapy exists for this target/disease (OT 26.12 / curated)" + prev_tag
     elif comp_tier == "occupied_clinical_biologic_exact":
         mods = ", ".join(comp.get("activeBiologicModalities") or []) or "biologic"
-        inc_note = f"Occupied — active clinical biologic program(s) ({mods}) in CT.gov/OT 26.12"
+        inc_note = f"Occupied — active clinical biologic program(s) ({mods}) in CT.gov/OT 26.12" + prev_tag
     elif comp_tier == "occupied_clinical_small_mol_exact":
-        inc_note = "Biologic white space within clinically validated target (active small-molecule trials only)"
+        inc_note = "Biologic white space within clinically validated target (active small-molecule trials only)" + prev_tag + nih_tag
     elif comp_tier == "occupied_target_adjacent_indication":
-        inc_note = "Target has active/approved drugs in adjacent indication(s); exact indication unverified"
+        inc_note = "Target has active/approved drugs in adjacent indication(s); exact indication unverified" + prev_tag + nih_tag
     elif comp_tier == "occupied_disease_pathway_competitor":
-        inc_note = "Same disease has pathway/downstream competitors on other targets; direct target unverified"
+        inc_note = "Same disease has pathway/downstream competitors on other targets; direct target unverified" + prev_tag + nih_tag
     elif comp_tier == "unverified_white_space":
-        inc_note = "Unverified white space — 0 hits across OT 26.12 (target+disease), CT.gov v2 biologics & curated approvals (verify preclinical/patents)"
+        inc_note = "Unverified white space — 0 hits across OT 26.12 (target+disease), CT.gov v2 biologics & curated approvals" + prev_tag + nih_tag
     else:
         inc_note = "Unverified absence in Open Targets (check CT.gov/patents/preclinical)" if unoccupied_ot else "Active or approved disease-scoped Open Targets program present"
 
@@ -275,12 +313,12 @@ def build_six_claims(
         "stage_window": dict(
             status=stage_status,
             conflict=False,
-            note="Fetal-dominant expression signal (HCL) — verify postnatal reversibility window" if fetal_risk else "Postnatal reversibility unverified",
+            note=stage_note,
         ),
         "exposure_delivery": dict(
             status=delivery_status,
             conflict=False,
-            note=f"Primary tier: {delivery_tier}" + ("; dual Brain+Heart expression flag" if topo.get("brainNeuralPct", 0) >= 0.90 and topo.get("heartCardioPct", 0) >= 0.90 else ""),
+            note="; ".join(del_notes),
         ),
         "endpoint_measurability": dict(status="unknown", conflict=False, note="Requires natural-history & patient-meaningful endpoint audit"),
         "incremental_value": dict(

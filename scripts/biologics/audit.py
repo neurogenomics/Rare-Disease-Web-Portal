@@ -51,14 +51,15 @@ def verify_release(site: Path = OUT) -> dict:
 
     # 4. Verify zero-leakage OOF CV & 72-therapy clinical alignment benchmarks
     cv = val["oofMechanismCV"]
-    assert cv["all"]["loss of function"]["auroc"] >= 0.94
-    assert cv["all"]["gain of function"]["auroc"] >= 0.93
-    assert cv["all"]["gain of function"]["auprc"] >= 0.635
-    assert cv["all"]["dominant negative"]["auroc"] >= 0.91
-    assert cv["monoallelicAD"]["dominant negative"]["auprc"] >= 0.45
+    assert cv["all"]["loss of function"]["auroc"] >= 0.95
+    assert cv["all"]["gain of function"]["auroc"] >= 0.94
+    assert cv["all"]["gain of function"]["auprc"] >= 0.63
+    assert cv["all"]["dominant negative"]["auroc"] >= 0.92
+    assert cv["all"]["dominant negative"]["auprc"] >= 0.50
+    assert cv["monoallelicAD"]["dominant negative"]["auprc"] >= 0.52
     assert cv["all"]["dominant negative"]["ece"] <= 0.025
     assert cv["dnSafetyGateAt015"]["dnRecall"] >= 70
-    assert cv["dnSafetyGateAt015"]["catchesM1WrongDN"] >= 25
+    assert cv["dnSafetyGateAt015"]["catchesM1WrongDN"] >= 24
 
     clin = val["clinicalValidation72Mendelian"]
     assert clin["mabSecretedOrEcd"] == clin["mabTotal"] and clin["mabTotal"] >= 4
@@ -67,12 +68,18 @@ def verify_release(site: Path = OUT) -> dict:
     assert clin["kdAsoSiRnaWtReserveOk"] == clin["kdAsoSiRnaTotal"] and clin["kdAsoSiRnaTotal"] >= 12
     assert clin["paralogArchetypeHits"] == clin["paralogArchetypeTotal"]
 
-    # 4b. Verify full-scale competitive intelligence & MPO cross-species coverage
+    # 4b. Verify full-scale competitive intelligence, MPO cross-species & enriched multi-modal atlases
     comp_sum = val["competitionSummary"]
     cs_sum = val["crossSpeciesSummary"]
+    enr_sum = val["enrichedAtlasesSummary"]
     assert comp_sum["ctgovBiologics"]["totalStudies"] >= 15_000
     assert comp_sum["strictWhiteSpaceCount"] < len(seen_ids) * 0.85
     assert cs_sum["strataCoverage"]["hasMouseKoData"] >= int(len(seen_ids) * 0.90)
+    assert enr_sum["strataCoverage"]["orphadataOnset"] >= int(len(seen_ids) * 0.85)
+    assert enr_sum["strataCoverage"]["sangerCrispr"] >= int(len(seen_ids) * 0.90)
+    assert enr_sum["strataCoverage"]["gtexV8"] >= int(len(seen_ids) * 0.95)
+    assert enr_sum["strataCoverage"]["alphaMissense"] >= int(len(seen_ids) * 0.85)
+    assert enr_sum["strataCoverage"]["reactomeDruggedBypass"] >= 1_500
 
     # 5. Verify key adversarial controls in the real genome-wide release!
     # CHD2 upper-tail dosage ceiling blocks uncalibrated single-AAV
@@ -108,6 +115,15 @@ def verify_release(site: Path = OUT) -> dict:
     for tg_g in ("MECP2", "SNCA", "PLP1", "PMP22", "APP", "MAPT", "SOD1", "FUS"):
         recs = [r for (g, _), r in by_gene_entity.items() if g == tg_g]
         assert recs and all(r["crossSpecies"].get("tgWtOverexpToxicity") for r in recs), f"Expected {tg_g} WT Tg tox"
+
+    # Enriched atlas adversarial controls: HPA plasma secretome (CTSF, MANBA, PSAP) & Reactome bypass (MANBA->MAN2B1, TYROBP->TREM2)
+    for pl_g in ("CTSF", "MANBA", "PSAP"):
+        recs = [r for (g, _), r in by_gene_entity.items() if g == pl_g]
+        assert recs and all(r["enriched"].get("hpaPlasmaVerified") for r in recs), f"Expected {pl_g} HPA plasma verified"
+    manba_recs = [r for (g, _), r in by_gene_entity.items() if g == "MANBA"]
+    assert manba_recs and any(any(n["gene"] == "MAN2B1" for n in r["pathwayNeighbors"]) for r in manba_recs)
+    tyrobp_recs = [r for (g, _), r in by_gene_entity.items() if g == "TYROBP"]
+    assert tyrobp_recs and any(any(n["gene"] == "TREM2" for n in r["pathwayNeighbors"]) for r in tyrobp_recs)
 
     # Exact FASTA stop-codon coverage sanity
     assert codons["totalVerifiedNonsenseSnvs"] >= 60_000

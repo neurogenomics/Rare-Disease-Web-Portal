@@ -19,6 +19,21 @@ from scripts.biologics.allelic_architecture import (
     parse_mondo_isa,
 )
 from scripts.biologics.competition import assess_stratum_competition, load_competition_landscape
+from scripts.biologics.enriched_atlases import (
+    load_agr_multi_species,
+    load_alphamissense_gene,
+    load_complexportal_stoichiometry,
+    load_gtex_v8_tissue_tpm,
+    load_hpa_secretome_and_brain,
+    load_impc_unbiased_phenotypes,
+    load_mavedb_dms_targets,
+    load_nih_reporter_grants,
+    load_orphadata_epidemiology,
+    load_reactome_pathway_neighbors,
+    load_sanger_crispr_essentiality,
+    load_uniprot_structural_ext,
+    resolve_stratum_orphadata,
+)
 from scripts.biologics.inputs import BIOLOGICS_RAW, OUT, resolve_input_paths, verify_gwas_ledger, verify_inputs
 from scripts.biologics.mammalian_phenotype import load_cross_species_evidence
 from scripts.biologics.mechanism_model import (
@@ -113,6 +128,72 @@ def build(check_lock: bool = True) -> dict:
         mondo_obo_path=paths["mondo.obo"],
         hgnc_path=paths["hgnc_complete_set.txt"],
     )
+    uniprot_to_gene = {v["entry"]: g for g, v in uniprot.items() if v.get("entry")}
+    cp_stoich = load_complexportal_stoichiometry(paths["enriched/complexportal_9606.tsv"], uniprot_to_gene)
+    am_gene = load_alphamissense_gene(
+        paths["enriched/AlphaMissense_gene_hg38.tsv.gz"], mane, paths["gnomad.v4.1.constraint_metrics.tsv"]
+    )
+    crispr_ess = load_sanger_crispr_essentiality(paths["enriched/sanger_binaryDepScores.tsv.zip"])
+    up_ext = load_uniprot_structural_ext(paths["enriched/uniprot_structural_ext.tsv.gz"])
+    gtex_tpm = load_gtex_v8_tissue_tpm(paths["enriched/gtex_v8_gene_median_tpm.gct.gz"])
+    hpa_sec = load_hpa_secretome_and_brain(paths["enriched/proteinatlas.tsv.zip"])
+    impc_unbiased = load_impc_unbiased_phenotypes(
+        paths["enriched/impc_genotype_phenotype.csv.gz"], paths["mpo/HMD_HumanPhenotype.rpt"]
+    )
+    agr_multi = load_agr_multi_species(
+        paths["enriched/agr_ORTHOLOGY-ALLIANCE_COMBINED.tsv.gz"],
+        paths["enriched/agr_PHENOTYPE_RGD.json.gz"],
+        paths["enriched/agr_PHENOTYPE_FB.json.gz"],
+        paths["enriched/agr_PHENOTYPE_WB.json.gz"],
+        paths["enriched/agr_PHENOTYPE_SGD.json.gz"],
+    )
+    orpha_epi = load_orphadata_epidemiology(
+        paths["enriched/orphadata_en_product9_prev.xml"],
+        paths["enriched/orphadata_en_product9_ages.xml"],
+        paths["enriched/orphadata_en_product6.xml"],
+    )
+    mavedb_dms = load_mavedb_dms_targets(paths["enriched/mavedb_experiments.json"])
+    nih_grants = load_nih_reporter_grants(paths["enriched/nih_reporter_biologics_grants.json"])
+    reactome_bypass = load_reactome_pathway_neighbors(paths["enriched/reactome_pathway_neighbors.json.gz"])
+
+    def gene_enriched_features(g: str) -> dict:
+        cr = crispr_ess.get(g) or {}
+        cp = cp_stoich.get(g) or {}
+        ue = up_ext.get(g) or {}
+        gt = gtex_tpm.get(g) or {}
+        hp = hpa_sec.get(g) or {}
+        return dict(
+            alphaMissenseMean=am_gene.get(g),
+            crisprEssentialFrac=cr.get("crisprEssentialFrac"),
+            crisprCoreEssential=bool(cr.get("crisprCoreEssential")),
+            cpComplexCount=cp.get("cpComplexCount", 0),
+            cpMaxSubunitCopy=cp.get("cpMaxSubunitCopy", 0),
+            cpMaxComplexSize=cp.get("cpMaxComplexSize", 0),
+            nCoiledCoil=ue.get("nCoiledCoil", 0),
+            nRepeats=ue.get("nRepeats", 0),
+            nDomains=ue.get("nDomains", 0),
+            nDisordered=ue.get("nDisordered", 0),
+            nActiveSites=ue.get("nActiveSites", 0),
+            nBindingSites=ue.get("nBindingSites", 0),
+            nDisulfideBonds=ue.get("nDisulfideBonds", 0),
+            nGlycosylation=ue.get("nGlycosylation", 0),
+            nPdbStructures=ue.get("nPdbStructures", 0),
+            ecNumber=ue.get("ecNumber", ""),
+            gtexBrainMaxTpm=gt.get("gtexBrainMaxTpm"),
+            gtexHeartMaxTpm=gt.get("gtexHeartMaxTpm"),
+            gtexLiverTpm=gt.get("gtexLiverTpm"),
+            gtexBloodTpm=gt.get("gtexBloodTpm"),
+            gtexBrainToMax=gt.get("gtexBrainToMax"),
+            gtexBrainHeartDual=bool(gt.get("gtexBrainHeartDual")),
+            hpaSecretomeLoc=hp.get("hpaSecretomeLoc", ""),
+            hpaSecretedToBlood=bool(hp.get("hpaSecretedToBlood")),
+            hpaSecretedToBrain=bool(hp.get("hpaSecretedToBrain")),
+            hpaBloodMsPgL=hp.get("hpaBloodMsPgL"),
+            hpaBloodImPgL=hp.get("hpaBloodImPgL"),
+            hpaPlasmaVerified=bool(hp.get("hpaPlasmaVerified")),
+            hpaBrainSpec=hp.get("hpaBrainSpec", ""),
+            mavedbDmsCount=int(mavedb_dms.get(g, 0)),
+        )
 
     with gzip.open(paths["normalized_features.json.gz"], "rt") as f:
         nf_genes = json.load(f)["genes"]
@@ -128,7 +209,7 @@ def build(check_lock: bool = True) -> dict:
     for (g, ent), feat in pair_cv.items():
         pair_by_gene[g].append((ent, feat))
 
-    # Zero-leakage 5-fold Gene-Grouped CV on withheld G2P assertions (human-only vs +unbiased KO MPO ablation)
+    # Zero-leakage 5-fold Gene-Grouped CV on withheld G2P assertions (60f human-only vs 67f +MPO +CRISPR/AlphaMissense/mis_pphen)
     withheld = list(csv.DictReader((STORE / "audit/g2p-withheld.csv").open()))
     w_feats = []
     w_feats_human_only = []
@@ -140,9 +221,9 @@ def build(check_lock: bool = True) -> dict:
         w_feats.append(build_feature_vector(
             g, ent, w["mode"], pf, gene_cv.get(g, {}),
             gnomad.get(g, {}), collins.get(g, {}), gene_dose.get(g, {}),
-            reg_hi3, reg_ts3, uniprot.get(g, {}), mpo.get(g, {}),
+            reg_hi3, reg_ts3, uniprot.get(g, {}), mpo.get(g, {}), gene_enriched_features(g),
         ))
-        w_feats_human_only.append(w_feats[-1][:-4])
+        w_feats_human_only.append(w_feats[-1][:60])
 
     cv_metrics, oof_map, full_predictor = fit_and_evaluate_oof(withheld, w_feats)
     cv_human_only, _, _ = fit_and_evaluate_oof(withheld, w_feats_human_only)
@@ -208,6 +289,9 @@ def build(check_lock: bool = True) -> dict:
     comp_tier_counts = Counter()
     comp_active_biologic_mods = Counter()
     mpo_coverage_counts = Counter()
+    enriched_coverage_counts = Counter()
+    onset_window_counts = Counter()
+    prevalence_counts = Counter()
     ent_names = build_entity_names(ds)
 
     # Pre-score all non-G2P pairs in a single vectorized batch (100x faster than per-row predict_proba)
@@ -225,7 +309,7 @@ def build(check_lock: bool = True) -> dict:
         unseen_vecs.append(build_feature_vector(
             g, ent, mode_for_model, pf, gene_cv.get(g, {}),
             gnomad.get(g, {}), collins.get(g, {}), gene_dose.get(g, {}),
-            reg_hi3, reg_ts3, uniprot.get(g, {}), mpo.get(g, {}),
+            reg_hi3, reg_ts3, uniprot.get(g, {}), mpo.get(g, {}), gene_enriched_features(g),
         ))
     unseen_probs = dict(zip(unseen_keys, full_predictor.predict_batch(unseen_vecs)))
 
@@ -297,18 +381,78 @@ def build(check_lock: bool = True) -> dict:
             is_mono=is_mono, is_bi_or_xl=(is_bi or is_xl), cds_bp=cds_bp,
             gates=gates, up=up, cv=cv_active, rna=rna, topo=tp, paralogs=g_paralogs,
         )
-        cs = mpo.get(g, {})
+        cs = dict(mpo.get(g, {}))
+        im_u = impc_unbiased.get(g)
+        if im_u:
+            cs.update(im_u)
+        ag_m = agr_multi.get(g)
+        if ag_m:
+            cs.update(ag_m)
+        cs["totalModelSpeciesWithPheno"] = sum([
+            bool(cs.get("koAllPhenoCount", 0) > 0),
+            bool(cs.get("impcUnbiasedHomCount", 0) > 0 or cs.get("impcUnbiasedHetCount", 0) > 0),
+            bool(cs.get("zfinPhenoCount", 0) > 0),
+            bool(cs.get("ratPhenoCount", 0) > 0),
+            bool(cs.get("flyPhenoCount", 0) > 0),
+            bool(cs.get("wormPhenoCount", 0) > 0),
+            bool(cs.get("yeastPhenoCount", 0) > 0),
+        ])
+
+        enr = gene_enriched_features(g)
+        orpha_rec = resolve_stratum_orphadata(g, p["diagnoses"], orpha_epi)
+        enr["orphadata"] = orpha_rec
+        nih_rec = nih_grants.get(g)
+        if nih_rec and "totalGrants" in nih_rec:
+            enr["nihGrants"] = dict(
+                totalGrants=int(nih_rec["totalGrants"]),
+                activeGrants=int(nih_rec["activeGrants"]),
+                topGrants=(nih_rec.get("topGrants") or [])[:3],
+            )
+        pw_neighbors = reactome_bypass.get(g, [])
+
         if cs.get("tgWtOverexpToxicity") and has_lof and not gates["gate1UpperDosageCeiling"]:
             guarded_notes = list(guarded_notes) + [
                 f"Mouse WT transgenic overexpression toxicity ({cs.get('tgWtOverexpPhenoCount', 0)} MP terms) — verify upper dosage ceiling before uncalibrated AAV/CRISPRa"
             ]
+        if enr.get("crisprCoreEssential") and (has_gof or has_dn or has_ts):
+            guarded_notes = list(guarded_notes) + [
+                f"Sanger CRISPR core cell-essential ({enr.get('crisprEssentialFrac', 0):.0%} of human lines) — avoid permanent complete knockout"
+            ]
         comp_rec = assess_stratum_competition(g, ent, p["name"] or ent, p["diagnoses"], ds, ancestors, comp)
+        if enr.get("nihGrants"):
+            comp_rec["nihReporterPreclinical"] = enr["nihGrants"]
         delivery_tier = classify_delivery_tier(up, tp)
         claims = build_six_claims(
             conflict=p["conflict"], multi_family=multi_family, safety_route=safety_route,
             gates=gates, delivery_tier=delivery_tier, topo=tp, unoccupied_ot=unoccupied_ot,
-            competition=comp_rec, cross_species=cs,
+            competition=comp_rec, cross_species=cs, enriched=enr,
         )
+
+        # Enriched coverage counters
+        if enr.get("alphaMissenseMean") is not None:
+            enriched_coverage_counts["alphaMissense"] += 1
+        if enr.get("crisprEssentialFrac") is not None:
+            enriched_coverage_counts["sangerCrispr"] += 1
+        if enr.get("cpComplexCount", 0) > 0:
+            enriched_coverage_counts["complexPortal"] += 1
+        if enr.get("gtexBrainMaxTpm") is not None:
+            enriched_coverage_counts["gtexV8"] += 1
+        if enr.get("hpaPlasmaVerified"):
+            enriched_coverage_counts["hpaPlasmaVerified"] += 1
+        if cs.get("impcUnbiasedHomCount", 0) > 0 or cs.get("impcUnbiasedHetCount", 0) > 0:
+            enriched_coverage_counts["impcUnbiasedGP"] += 1
+        if cs.get("agrSpeciesWithPheno", 0) > 0:
+            enriched_coverage_counts["agrRatFlyWormYeast"] += 1
+        if enr.get("mavedbDmsCount", 0) > 0:
+            enriched_coverage_counts["mavedbDms"] += 1
+        if pw_neighbors:
+            enriched_coverage_counts["reactomeDruggedBypass"] += 1
+        if orpha_rec["onsetWindow"] != "unknown":
+            enriched_coverage_counts["orphadataOnset"] += 1
+        onset_window_counts[orpha_rec["onsetWindow"]] += 1
+        if orpha_rec["prevalenceClass"]:
+            enriched_coverage_counts["orphadataPrevalence"] += 1
+            prevalence_counts[orpha_rec["prevalenceClass"]] += 1
 
         # Competition & MPO aggregate counts
         comp_tier_counts[comp_rec["tier"]] += 1
@@ -393,9 +537,11 @@ def build(check_lock: bool = True) -> dict:
                 regionTs3=reg_ts3.get(g, []),
             ),
             paralogs=g_paralogs[:8],
+            pathwayNeighbors=pw_neighbors[:6],
             unoccupiedOpenTargets=unoccupied_ot,
             competition=comp_rec,
             crossSpecies=cs,
+            enriched=enr,
             claims=claims,
         ))
 
@@ -420,6 +566,8 @@ def build(check_lock: bool = True) -> dict:
         for r in by_gene_records[g]:
             cs = r["crossSpecies"]
             cr = r["competition"]
+            en = r["enriched"]
+            orp = en.get("orphadata") or {}
             index_rows.append([
                 r["id"], r["gene"], r["entity"], r["disease"],
                 r["families"], r["posteriors"]["lof"], r["posteriors"]["gof"], r["posteriors"]["dn"],
@@ -432,6 +580,13 @@ def build(check_lock: bool = True) -> dict:
                 bool(cs.get("mpNeurodegen") or cs.get("mpMicrogliaGliosis") or cs.get("mpMyelin") or cs.get("mpLysosome")),
                 bool(cs.get("tgWtOverexpToxicity")),
                 int(cs.get("zfinPhenoCount", 0)),
+                orp.get("onsetWindow", "unknown"),
+                orp.get("prevalenceClass", ""),
+                bool(en.get("hpaPlasmaVerified")),
+                bool(en.get("crisprCoreEssential")),
+                int(en.get("mavedbDmsCount", 0)),
+                int(cs.get("totalModelSpeciesWithPheno", 0)),
+                len(r.get("pathwayNeighbors") or ()),
             ])
         if i % 40 == 39 or i + 1 == len(sorted_genes):
             shard_hashes[shard_name] = save(folder, shard_name, bucket)
@@ -481,6 +636,11 @@ def build(check_lock: bool = True) -> dict:
             strataCoverage=dict(mpo_coverage_counts),
             adMechanismMouseKoRates=mpo_ad_mech_rates,
         ),
+        enrichedAtlasesSummary=dict(
+            strataCoverage=dict(enriched_coverage_counts),
+            orphadataOnsetWindows=dict(onset_window_counts),
+            orphadataPrevalenceClasses=dict(prevalence_counts),
+        ),
         voiBottlenecks=dict(voi_counts),
         deliveryTiers=dict(delivery_counts),
         modalityCounts=dict(modality_counts),
@@ -496,7 +656,7 @@ def build(check_lock: bool = True) -> dict:
     }
 
     manifest = dict(
-        schemaVersion="1.1.0",
+        schemaVersion="1.2.0",
         version=version,
         mechanismsBaseline=mech_manifest["version"],
         inputs=input_hashes,
@@ -511,6 +671,8 @@ def build(check_lock: bool = True) -> dict:
             repeatGuardGenes=len(repeat_genes),
             strictWhiteSpaceStrata=int(comp_tier_counts.get("unverified_white_space", 0)),
             strataWithMouseKoData=int(mpo_coverage_counts.get("hasMouseKoData", 0)),
+            strataWithOrphadataOnset=int(enriched_coverage_counts.get("orphadataOnset", 0)),
+            strataWithReactomeBypass=int(enriched_coverage_counts.get("reactomeDruggedBypass", 0)),
         ),
         hashes=hashes,
         shards=shard_hashes,

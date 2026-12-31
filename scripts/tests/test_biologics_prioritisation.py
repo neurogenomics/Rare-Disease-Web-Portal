@@ -11,6 +11,11 @@ from scripts.biologics.competition import (
     assess_stratum_competition,
     classify_ctgov_modality,
 )
+from scripts.biologics.enriched_atlases import (
+    classify_onset_window,
+    load_complexportal_stoichiometry,
+    resolve_stratum_orphadata,
+)
 from scripts.biologics.inputs import verify_gwas_ledger
 from scripts.biologics.mammalian_phenotype import _classify_zygosity, parse_mp_obo
 from scripts.biologics.mechanism_model import FEATURE_KEYS, build_feature_vector, route_mechanism_safety
@@ -228,13 +233,17 @@ class BiologicsEngineTests(unittest.TestCase):
 
         vec = build_feature_vector(
             "CSF1R", "MONDO:0009042", "monoallelic_autosomal",
-            {}, {}, {}, {}, {}, {}, {}, {},
+            {}, {}, {"mis_pphen_oe": 0.42}, {}, {}, {}, {}, {},
             {"hasMouseKoData": True, "koHomLethal": True, "koHomPhenoCount": 56, "koHetPhenoCount": 18},
+            {"crisprEssentialFrac": 0.05, "alphaMissenseMean": 0.62},
         )
         self.assertEqual(len(vec), len(FEATURE_KEYS))
-        self.assertEqual(vec[-4], 1.0)
-        self.assertGreater(vec[-3], 2.5)
-        self.assertEqual(vec[-1], 0.0)
+        self.assertEqual(vec[-7], 1.0)
+        self.assertGreater(vec[-6], 2.5)
+        self.assertEqual(vec[-4], 0.0)
+        self.assertEqual(vec[-3], 0.05)
+        self.assertEqual(vec[-2], 0.62)
+        self.assertEqual(vec[-1], 0.42)
 
         claims = build_six_claims(
             conflict=False, multi_family=False,
@@ -245,10 +254,51 @@ class BiologicsEngineTests(unittest.TestCase):
             unoccupied_ot=True,
             competition={"tier": "unverified_white_space"},
             cross_species={"tgWtOverexpToxicity": True, "tgWtOverexpPhenoCount": 25},
+            enriched={
+                "orphadata": {"onsetWindow": "adolescent_or_adult", "onsetAges": ["Adult"], "prevalenceClass": "1-9 / 100 000"},
+                "hpaPlasmaVerified": True, "hpaBloodMsPgL": 8200000.0,
+                "crisprCoreEssential": True, "crisprEssentialFrac": 0.78,
+                "mavedbDmsCount": 2,
+            },
         )
+        self.assertEqual(claims["stage_window"]["status"], "supported")
+        self.assertIn("postnatal onset", claims["stage_window"]["note"].lower())
         self.assertEqual(claims["direction_dosage"]["status"], "unknown")
         self.assertIn("overexpression toxicity", claims["direction_dosage"]["note"].lower())
+        self.assertIn("crispr core cell-essential", claims["direction_dosage"]["note"].lower())
+        self.assertIn("hpa plasma-verified", claims["exposure_delivery"]["note"].lower())
+        self.assertIn("mavedb dms", claims["mechanism"]["note"].lower())
         self.assertIn("unverified white space", claims["incremental_value"]["note"].lower())
+
+    def test_enriched_atlases_orphadata_and_complexportal(self):
+        self.assertEqual(classify_onset_window(["Adult", "Adolescent"]), "adolescent_or_adult")
+        self.assertEqual(classify_onset_window(["Antenatal", "Neonatal"]), "antenatal_or_neonatal")
+        self.assertEqual(classify_onset_window(["Childhood"]), "childhood_postnatal")
+        orpha = {
+            "byOrpha": {
+                "ORPHA:100": {"orphaCode": "ORPHA:100", "onsetAges": ["Adult"], "prevalenceClass": "1-9 / 100 000", "prevalenceGeographic": "Europe"},
+                "ORPHA:200": {"orphaCode": "ORPHA:200", "onsetAges": ["Antenatal"], "prevalenceClass": "<1 / 1 000 000", "prevalenceGeographic": "Worldwide"},
+            },
+            "byGene": {
+                "CSF1R": [
+                    {"orphaCode": "ORPHA:100", "onsetAges": ["Adult"], "prevalenceClass": "1-9 / 100 000"},
+                    {"orphaCode": "ORPHA:200", "onsetAges": ["Antenatal"], "prevalenceClass": "<1 / 1 000 000"},
+                ]
+            },
+        }
+        # Exact ORPHA match must NOT bleed antenatal onset from a different disorder on the same gene!
+        res = resolve_stratum_orphadata("CSF1R", ["ORPHA:100"], orpha)
+        self.assertEqual(res["matchTier"], "exact_orpha")
+        self.assertEqual(res["onsetWindow"], "adolescent_or_adult")
+        self.assertEqual(res["prevalenceClass"], "1-9 / 100 000")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cp_p = Path(tmp) / "cp.tsv"
+            cp_p.write_text("#Complex ac\tName\tAlias\tTax\tMembers\nCPX-1\tTest\t-\t9606\tP12345(4)|Q99999(2)\n")
+            st = load_complexportal_stoichiometry(cp_p, {"P12345": "GENE_A", "Q99999": "GENE_B"})
+            self.assertEqual(st["GENE_A"]["cpMaxSubunitCopy"], 4)
+            self.assertEqual(st["GENE_A"]["cpMaxComplexSize"], 6)
+            self.assertEqual(st["GENE_B"]["cpHomomerComplexCount"], 1)
 
 
 if __name__ == "__main__":

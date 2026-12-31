@@ -10,6 +10,7 @@ import {
     COMPETITION_TIER_LABELS,
     DELIVERY_LABELS,
     GATE_LABELS,
+    ONSET_WINDOW_LABELS,
     filterBiologicsRows,
     parseIndexRows,
     summarizeByModality,
@@ -102,18 +103,50 @@ function StratumDetail({ detail, classMap }) {
                     {detail.competition.epmcPreclinical && (
                         <p><strong>Europe PMC preclinical biologic sweep:</strong> {num(detail.competition.epmcPreclinical.preclinicalHits)} hits</p>
                     )}
+                    {detail.competition.nihReporterPreclinical && (
+                        <p>
+                            <strong>NIH RePORTER preclinical grants (FY2021–2026):</strong>{' '}
+                            {num(detail.competition.nihReporterPreclinical.activeGrants)} active / {num(detail.competition.nihReporterPreclinical.totalGrants)} total
+                            {detail.competition.nihReporterPreclinical.topGrants?.[0]?.title
+                                ? ` · ${detail.competition.nihReporterPreclinical.topGrants[0].title}`
+                                : ''}
+                        </p>
+                    )}
+                </section>
+            )}
+            {detail.enriched && (
+                <section>
+                    <h3>Epidemiology, Structural Biophysics &amp; Translational Expression</h3>
+                    <p>
+                        <strong>Orphadata clinical onset &amp; prevalence:</strong>{' '}
+                        {ONSET_WINDOW_LABELS[detail.enriched.orphadata?.onsetWindow] || detail.enriched.orphadata?.onsetWindow || 'Unmapped'}
+                        {detail.enriched.orphadata?.prevalenceClass ? ` · Point prevalence: ${detail.enriched.orphadata.prevalenceClass}` : ''}
+                    </p>
+                    <p>
+                        <strong>Human structural &amp; cellular metrics:</strong>{' '}
+                        AlphaMissense mean={detail.enriched.alphaMissenseMean ?? '—'} · Sanger CRISPR dep={detail.enriched.crisprEssentialFrac != null ? pct(detail.enriched.crisprEssentialFrac) : '—'}
+                        {' · '}ComplexPortal complexes={num(detail.enriched.cpComplexCount)} (max copy={num(detail.enriched.cpMaxSubunitCopy)})
+                        {' · '}PDB={num(detail.enriched.nPdbStructures)} · N-glyco={num(detail.enriched.nGlycosylation)} · MaveDB DMS={num(detail.enriched.mavedbDmsCount)}
+                    </p>
+                    <p>
+                        <strong>GTEx v8 &amp; HPA secretome:</strong>{' '}
+                        Brain/Heart/Liver TPM={detail.enriched.gtexBrainMaxTpm ?? '—'}/{detail.enriched.gtexHeartMaxTpm ?? '—'}/{detail.enriched.gtexLiverTpm ?? '—'}
+                        {detail.enriched.hpaPlasmaVerified
+                            ? ` · HPA MS/IM plasma verified (${detail.enriched.hpaBloodMsPgL ? `${num(detail.enriched.hpaBloodMsPgL)} pg/L MS` : 'IM'})`
+                            : ''}
+                    </p>
                 </section>
             )}
             {detail.crossSpecies && (
                 <section>
-                    <h3>Mammalian Phenotype Ontology (MGI/MPO), IMPC &amp; ZFIN Cross-Species Evidence</h3>
+                    <h3>6-Species Cross-Species Perturbation Atlas (MGI/MPO, IMPC, ZFIN, Rat, Fly, Worm, Yeast)</h3>
                     <p>
                         <strong>Mouse Null KO:</strong>{' '}
                         {detail.crossSpecies.hasMouseKoData
-                            ? `Hom=${num(detail.crossSpecies.koHomPhenoCount)} MP terms · Het=${num(detail.crossSpecies.koHetPhenoCount)} MP terms · IMPC=${detail.crossSpecies.impcViability} · Hom lethal=${detail.crossSpecies.koHomLethal ? 'Yes' : 'No'}`
+                            ? `Hom=${num(detail.crossSpecies.koHomPhenoCount)} MP terms · Het=${num(detail.crossSpecies.koHetPhenoCount)} MP terms · IMPC=${detail.crossSpecies.impcViability} · Unbiased IMPC GP=${num(detail.crossSpecies.impcUnbiasedHomCount || 0)} Hom/${num(detail.crossSpecies.impcUnbiasedHetCount || 0)} Het · Hom lethal=${detail.crossSpecies.koHomLethal ? 'Yes' : 'No'}`
                             : 'No MGI/IMPC mouse knockout data'}
                         {' · '}
-                        <strong>ZFIN Zebrafish:</strong> {num(detail.crossSpecies.zfinPhenoCount)} abnormal mutant terms
+                        <strong>Other model species:</strong> ZFIN={num(detail.crossSpecies.zfinPhenoCount)} · Rat={num(detail.crossSpecies.ratPhenoCount || 0)} · Fly={num(detail.crossSpecies.flyPhenoCount || 0)} · Worm={num(detail.crossSpecies.wormPhenoCount || 0)} · Yeast={num(detail.crossSpecies.yeastPhenoCount || 0)}
                     </p>
                     <p>
                         <strong>Propagated KO organ phenocopy:</strong>{' '}
@@ -162,6 +195,18 @@ function StratumDetail({ detail, classMap }) {
                     </ul>
                 </section>
             )}
+            {!!detail.pathwayNeighbors?.length && (
+                <section>
+                    <h3>Drugged Reactome Pathway-Bypass Neighbors ({detail.pathwayNeighbors.length})</h3>
+                    <ul>
+                        {detail.pathwayNeighbors.map((n) => (
+                            <li key={n.gene}>
+                                <strong>{n.gene}</strong> ({(n.drugTypes || []).join(', ')}) — {(n.pathways || []).join('; ')}
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            )}
             <details>
                 <summary>Dosage, constraint &amp; exact PTC codon record</summary>
                 <pre>{JSON.stringify({
@@ -184,10 +229,13 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
     const delivery = params.get('delivery') || '';
     const route = params.get('route') || '';
     const competitionTier = params.get('comp') || '';
+    const onsetWindow = params.get('onset') || '';
     const unoccupiedOnly = params.get('unoccupied') === '1';
     const strictWhiteSpaceOnly = params.get('ws') === '1';
     const mouseNeuroPhenocopyOnly = params.get('mpneuro') === '1';
     const excludeWtOverexpTox = params.get('notgtox') === '1';
+    const plasmaVerifiedOnly = params.get('plasma') === '1';
+    const dmsAssayOnly = params.get('dms') === '1';
     const paralogOnly = params.get('paralog') === '1';
 
     const classMap = useMemo(
@@ -196,10 +244,11 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
     );
     const filtered = useMemo(
         () => filterBiologicsRows(rows, {
-            q, modality, gate, delivery, route, competitionTier,
-            unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, paralogOnly,
+            q, modality, gate, delivery, route, competitionTier, onsetWindow,
+            unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox,
+            plasmaVerifiedOnly, dmsAssayOnly, paralogOnly,
         }),
-        [rows, q, modality, gate, delivery, route, competitionTier, unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, paralogOnly]
+        [rows, q, modality, gate, delivery, route, competitionTier, onsetWindow, unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, plasmaVerifiedOnly, dmsAssayOnly, paralogOnly]
     );
     const modalitySummary = useMemo(
         () => summarizeByModality(filtered, manifest.biologicClasses || []),
@@ -301,6 +350,20 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                         <label>
                             <input type="checkbox" checked={excludeWtOverexpTox} onChange={(e) => update({ notgtox: e.target.checked ? '1' : '' })} />
                             {' '}Exclude mouse WT overexpression toxicity
+                        </label>
+                        <label>Clinical onset window (Orphadata)
+                            <select value={onsetWindow} onChange={(e) => update({ onset: e.target.value })}>
+                                <option value="">All onset windows</option>
+                                {Object.entries(ONSET_WINDOW_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={plasmaVerifiedOnly} onChange={(e) => update({ plasma: e.target.checked ? '1' : '' })} />
+                            {' '}HPA plasma-verified protein
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={dmsAssayOnly} onChange={(e) => update({ dms: e.target.checked ? '1' : '' })} />
+                            {' '}Has MaveDB DMS assay
                         </label>
                         <label>
                             <input type="checkbox" checked={paralogOnly} onChange={(e) => update({ paralog: e.target.checked ? '1' : '' })} />
@@ -422,6 +485,17 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                                 <li>Strata with Mouse KO neurodegeneration / microglia / myelin / lysosome: {num(validation.crossSpeciesSummary.strataCoverage?.mpNeurodegen)} / {num(validation.crossSpeciesSummary.strataCoverage?.mpMicrogliaGliosis)} / {num(validation.crossSpeciesSummary.strataCoverage?.mpMyelin)} / {num(validation.crossSpeciesSummary.strataCoverage?.mpLysosome)}</li>
                                 <li>Strata with Mouse WT Transgenic Overexpression Toxicity: {num(validation.crossSpeciesSummary.strataCoverage?.tgWtOverexpToxicity)}</li>
                                 <li>Strata with ZFIN zebrafish mutant phenotypes: {num(validation.crossSpeciesSummary.strataCoverage?.zfinPhenoPositive)}</li>
+                            </ul>
+                        </>
+                    )}
+                    {validation.enrichedAtlasesSummary && (
+                        <>
+                            <h3>Enriched Structural, Essentiality, Epidemiology &amp; 6-Species Atlases</h3>
+                            <ul>
+                                <li>Orphadata clinical onset window / prevalence: {num(validation.enrichedAtlasesSummary.strataCoverage?.orphadataOnset)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.orphadataPrevalence)} strata</li>
+                                <li>Sanger CRISPR essentiality / DeepMind AlphaMissense / ComplexPortal: {num(validation.enrichedAtlasesSummary.strataCoverage?.sangerCrispr)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.alphaMissense)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.complexPortal)} strata</li>
+                                <li>GTEx v8 bulk tissues / HPA plasma-verified secretome: {num(validation.enrichedAtlasesSummary.strataCoverage?.gtexV8)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.hpaPlasmaVerified)} strata</li>
+                                <li>IMPC unbiased mouse GP / AGR Rat-Fly-Worm-Yeast / MaveDB DMS / Reactome drugged bypass: {num(validation.enrichedAtlasesSummary.strataCoverage?.impcUnbiasedGP)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.agrRatFlyWormYeast)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.mavedbDms)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.reactomeDruggedBypass)} strata</li>
                             </ul>
                         </>
                     )}

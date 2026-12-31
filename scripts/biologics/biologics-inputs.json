@@ -39,6 +39,78 @@
     "bytes": 6632658,
     "sha256": "751f8a5216c159dddf92f28515dac9c5553a7c364f0195d23ab336987f7b343a"
   },
+  "enriched/AlphaMissense_gene_hg38.tsv.gz": {
+    "bytes": 253636,
+    "sha256": "428a8db2116b97d22d185594ed64cb1e4c9466e45b95e891563cd39e347e74c8"
+  },
+  "enriched/agr_ORTHOLOGY-ALLIANCE_COMBINED.tsv.gz": {
+    "bytes": 15302140,
+    "sha256": "977ad252878d25a6cf486a9054448feff0e308e83e2fe5d6e8b6ec31c45491d4"
+  },
+  "enriched/agr_PHENOTYPE_FB.json.gz": {
+    "bytes": 10951678,
+    "sha256": "026206c6d45de7c255b54173da25b61d42b02da2bba2706f40b4999ff1526977"
+  },
+  "enriched/agr_PHENOTYPE_RGD.json.gz": {
+    "bytes": 180069,
+    "sha256": "38438ea6b9fc877ecd98ee10feca2e5f2d0b03ced1c830ca3e7ef08aeac09db5"
+  },
+  "enriched/agr_PHENOTYPE_SGD.json.gz": {
+    "bytes": 6038089,
+    "sha256": "94286783de755b5733f75e4019622b02d0031b146648e5f3e366a4c5b7e5ed17"
+  },
+  "enriched/agr_PHENOTYPE_WB.json.gz": {
+    "bytes": 1244397,
+    "sha256": "2924adf53c821517eb1eb65fc2a90025adf4fdc1831b332d18aefdbfa41d5b31"
+  },
+  "enriched/complexportal_9606.tsv": {
+    "bytes": 5362905,
+    "sha256": "f9e977e0cce4f518de066eb267c70cabc2f8c1e659cfc1c164fbee41d4380d53"
+  },
+  "enriched/gtex_v8_gene_median_tpm.gct.gz": {
+    "bytes": 6952331,
+    "sha256": "ee7201ff2f280b0de5657d4b08e9a240362d9757efed7f7bd5dba35a5f8617b8"
+  },
+  "enriched/impc_genotype_phenotype.csv.gz": {
+    "bytes": 6510037,
+    "sha256": "bcdcfe21f380dfa09a30b6b93c1b1d68a9ed1e8b4dd687d4bc7e991e507edce3"
+  },
+  "enriched/mavedb_experiments.json": {
+    "bytes": 6749003,
+    "sha256": "9fde11f0b904e936247ee88e2a9d4726c8ced0464e3231388e62c871a895f5a6"
+  },
+  "enriched/nih_reporter_biologics_grants.json": {
+    "bytes": 81882,
+    "sha256": "61ace177c6f61589b376a40b50d85b679c530b521f731063bf71a03b936b4296"
+  },
+  "enriched/orphadata_en_product6.xml": {
+    "bytes": 36284822,
+    "sha256": "0cc79a5415d59757ba15c559be18cb79bb620a3c08ff0f2773dd978eb7cecc87"
+  },
+  "enriched/orphadata_en_product9_ages.xml": {
+    "bytes": 13051693,
+    "sha256": "7933ce9809f63f299383a19616952ff1230d5dd9b2a716e1cbed82bb65268327"
+  },
+  "enriched/orphadata_en_product9_prev.xml": {
+    "bytes": 27219028,
+    "sha256": "c13336e3d34eb17b2ae81a96c8af8c871aa8f8aec83e28a12e9a6164d9216f26"
+  },
+  "enriched/proteinatlas.tsv.zip": {
+    "bytes": 7225618,
+    "sha256": "10a737f01ee0bf87bed25a7aefa50d979ea450b4ba87275e0231621783eea064"
+  },
+  "enriched/reactome_pathway_neighbors.json.gz": {
+    "bytes": 192645,
+    "sha256": "d03fefc44e4d202c15422628b1fa54e5f69ba8b30d80eb746ae429ace239aa66"
+  },
+  "enriched/sanger_binaryDepScores.tsv.zip": {
+    "bytes": 282288,
+    "sha256": "b0aa5e002c7d8407234a6ea0d44ca73f9f5ab0eb9d9b8a2b3ed17cbaa18149d1"
+  },
+  "enriched/uniprot_structural_ext.tsv.gz": {
+    "bytes": 2128432,
+    "sha256": "f03166d2a59cd14d98b84dc5b949003dacee6008718277fd3fa8ea39cc897287"
+  },
   "gnomad.v4.1.constraint_metrics.tsv": {
     "bytes": 95546041,
     "sha256": "68d8abdb7fc48f570869b02dfaa74b9fecaece7fcc5f301ddca40ec1ce12da00"
