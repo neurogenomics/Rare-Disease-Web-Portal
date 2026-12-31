@@ -7,10 +7,13 @@ import CustomFooter from '../components/utilities/Footer';
 import { downloadData } from '../lib/evidenceModel';
 import { readRelease } from '../lib/priorityCensus';
 import {
+    COMMERCIAL_ARCHETYPE_LABELS,
+    COMMERCIAL_SCALE_LABELS,
     COMPETITION_TIER_LABELS,
     DELIVERY_LABELS,
     GATE_LABELS,
     ONSET_WINDOW_LABELS,
+    PILOT_ARCHITECTURE_LABELS,
     filterBiologicsRows,
     parseIndexRows,
     summarizeByModality,
@@ -140,6 +143,72 @@ function StratumDetail({ detail, classMap }) {
                         <li><strong>Preclinical model &amp; conservation:</strong> {detail.translationalReadiness.preclinicalModelNote}</li>
                         <li><strong>5-registry stealth &amp; IP check:</strong> {detail.translationalReadiness.stealthCompetitionNote}</li>
                     </ul>
+                </section>
+            )}
+            {detail.commercialPotential && (
+                <section>
+                    <h3>Commercial Potential, Health-System Burden &amp; Rare-to-Common Pilot Audit</h3>
+                    <p>
+                        <strong>Strategic Archetype:</strong>{' '}
+                        {COMMERCIAL_ARCHETYPE_LABELS[detail.commercialPotential.commercialArchetype] || detail.commercialPotential.commercialArchetype}
+                        {' — '}{detail.commercialPotential.commercialRationale}
+                    </p>
+                    <ul>
+                        <li>
+                            <strong>Pillar 1 · Addressable Developed-Market Cohort (900M):</strong>{' '}
+                            {COMMERCIAL_SCALE_LABELS[detail.commercialPotential.patientPopulation?.commercialScaleTier] || detail.commercialPotential.patientPopulation?.commercialScaleTier}
+                            {' · '}Addressable range: {num(detail.commercialPotential.patientPopulation?.addressableDevMktRange?.[0])}–{num(detail.commercialPotential.patientPopulation?.addressableDevMktRange?.[2])} (mid {num(detail.commercialPotential.patientPopulation?.addressableDevMktMid)})
+                            {' · '}Diagnosed source: {detail.commercialPotential.patientPopulation?.diagnosedSource}
+                            {detail.commercialPotential.patientPopulation?.geneticSymptomaticDevMktMid != null
+                                ? ` · Genetic equilibrium mid: ${num(detail.commercialPotential.patientPopulation.geneticSymptomaticDevMktMid)} (${detail.commercialPotential.patientPopulation.underdiagnosisStatus})`
+                                : ''}
+                        </li>
+                        <li>
+                            <strong>Pillar 2 · Health-System Economic Burden:</strong>{' '}
+                            {detail.commercialPotential.healthSystemBurden?.burdenArchetypeLabel}
+                            {' · '}Per-patient benchmark: ${num(detail.commercialPotential.healthSystemBurden?.perPatientAnnualUsdRange?.[0])}–${num(detail.commercialPotential.healthSystemBurden?.perPatientAnnualUsdRange?.[2])}/yr
+                            {' · '}QALY horizon: {detail.commercialPotential.healthSystemBurden?.qalyHorizonTier}
+                            {' · '}Aggregate dev-mkt burden: ${detail.commercialPotential.healthSystemBurden?.aggregateAnnualBurdenMidUsdM}M/yr (SoC unmet-adjusted: ${detail.commercialPotential.healthSystemBurden?.unmetAdjustedBurdenMidUsdM}M/yr; {detail.commercialPotential.healthSystemBurden?.socUnmetNeedStatus})
+                            {' · '}HPO severity: {num(detail.commercialPotential.healthSystemBurden?.hpoProfoundCount)} profound / {num(detail.commercialPotential.healthSystemBurden?.hpoSevereCount)} severe (top-5 mean {detail.commercialPotential.healthSystemBurden?.hpoTop5MeanSeverity ?? '—'})
+                        </li>
+                        <li>
+                            <strong>Pillar 3 · Rare-to-Common Secondary Pilot ({detail.commercialPotential.commonDiseasePilot?.geneticBridgeTier}):</strong>{' '}
+                            {PILOT_ARCHITECTURE_LABELS[detail.commercialPotential.commonDiseasePilot?.pilotArchitecture] || detail.commercialPotential.commonDiseasePilot?.pilotArchitecture}
+                            {detail.commercialPotential.commonDiseasePilot?.leadCommonDisease
+                                ? ` · Lead same-organ common disease: ${detail.commercialPotential.commonDiseasePilot.leadCommonDisease} (~${detail.commercialPotential.commonDiseasePilot.leadCommonDevMktPatientsM}M dev-mkt)`
+                                : ''}
+                            {' · '}Direction: {detail.commercialPotential.commonDiseasePilot?.directionalConcordance}
+                            {detail.commercialPotential.commonDiseasePilot?.biobankCircularityFlag ? ' · Biobank Mendelian-ascertainment caution' : ''}
+                            {' · '}Pilot speed: {detail.commercialPotential.commonDiseasePilot?.pilotSpeedAdvantage}
+                            {' · '}Orphan pricing trap: {detail.commercialPotential.commonDiseasePilot?.orphanPricingTrap}
+                        </li>
+                    </ul>
+                    {detail.commercialPotential.commonDiseasePilot?.commonSubpopulationBridge && (
+                        <p><strong>Genetically stratified common subpopulation bridge:</strong> {detail.commercialPotential.commonDiseasePilot.commonSubpopulationBridge}</p>
+                    )}
+                    {!!detail.commercialPotential.commonDiseasePilot?.sameOrganCommonLinks?.length && (
+                        <p>
+                            <strong>Same-organ common-disease genetic links (OT 26.12):</strong>{' '}
+                            {detail.commercialPotential.commonDiseasePilot.sameOrganCommonLinks.map((x) => (
+                                `${x.name} [${x.l2g != null ? `L2G=${x.l2g}` : ''}${x.l2g != null && x.exwasScore != null ? ', ' : ''}${x.exwasScore != null ? `ExWAS=${x.exwasScore} ${x.exwasDirTrait || ''}` : ''}]`
+                            )).join(' · ')}
+                        </p>
+                    )}
+                    {!!detail.commercialPotential.commonDiseasePilot?.complexOrPathwayPartnerLinks?.length && (
+                        <p>
+                            <strong>Complex / Reactome partner common-disease links (indirect):</strong>{' '}
+                            {detail.commercialPotential.commonDiseasePilot.complexOrPathwayPartnerLinks.map((x) => (
+                                `${x.partnerGene} → ${x.name} (${x.l2g != null ? `L2G=${x.l2g}` : `ExWAS=${x.exwasScore}`})`
+                            )).join(' · ')}
+                        </p>
+                    )}
+                    {!!detail.commercialPotential.commonDiseasePilot?.crossOrganCommonLinks?.length && (
+                        <p>
+                            <strong>Cross-organ pleiotropic GWAS links (safety / off-organ watch only):</strong>{' '}
+                            {detail.commercialPotential.commonDiseasePilot.crossOrganCommonLinks.map((x) => `${x.name} (L2G=${x.l2g ?? '—'})`).join(' · ')}
+                        </p>
+                    )}
+                    <p><small>{detail.commercialPotential.commonDiseasePilot?.publicReleaseCaveat}</small></p>
                 </section>
             )}
             {detail.enriched && (
@@ -272,6 +341,11 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
     const route = params.get('route') || '';
     const competitionTier = params.get('comp') || '';
     const onsetWindow = params.get('onset') || '';
+    const commercialArchetype = params.get('comm') || '';
+    const commercialScaleTier = params.get('scale') || '';
+    const pilotArchitecture = params.get('pilot') || '';
+    const hasCommonBridgeOnly = params.get('cbridge') === '1';
+    const highUnderdiagnosisOnly = params.get('underdiag') === '1';
     const unoccupiedOnly = params.get('unoccupied') === '1';
     const strictWhiteSpaceOnly = params.get('ws') === '1';
     const mouseNeuroPhenocopyOnly = params.get('mpneuro') === '1';
@@ -290,10 +364,11 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
     const filtered = useMemo(
         () => filterBiologicsRows(rows, {
             q, modality, gate, delivery, route, competitionTier, onsetWindow,
+            commercialArchetype, commercialScaleTier, pilotArchitecture, hasCommonBridgeOnly, highUnderdiagnosisOnly,
             unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox,
             plasmaVerifiedOnly, csfOrOlinkOnly, tangoPoisonExonOnly, clearFdaOddOnly, dmsAssayOnly, paralogOnly,
         }),
-        [rows, q, modality, gate, delivery, route, competitionTier, onsetWindow, unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, plasmaVerifiedOnly, csfOrOlinkOnly, tangoPoisonExonOnly, clearFdaOddOnly, dmsAssayOnly, paralogOnly]
+        [rows, q, modality, gate, delivery, route, competitionTier, onsetWindow, commercialArchetype, commercialScaleTier, pilotArchitecture, hasCommonBridgeOnly, highUnderdiagnosisOnly, unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, plasmaVerifiedOnly, csfOrOlinkOnly, tangoPoisonExonOnly, clearFdaOddOnly, dmsAssayOnly, paralogOnly]
     );
     const modalitySummary = useMemo(
         () => summarizeByModality(filtered, manifest.biologicClasses || []),
@@ -401,6 +476,32 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                                 <option value="">All onset windows</option>
                                 {Object.entries(ONSET_WINDOW_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
                             </select>
+                        </label>
+                        <label>Commercial archetype
+                            <select value={commercialArchetype} onChange={(e) => update({ comm: e.target.value })}>
+                                <option value="">All commercial archetypes</option>
+                                {Object.entries(COMMERCIAL_ARCHETYPE_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>Developed-market patient scale
+                            <select value={commercialScaleTier} onChange={(e) => update({ scale: e.target.value })}>
+                                <option value="">All patient scales</option>
+                                {Object.entries(COMMERCIAL_SCALE_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>Rare-to-common pilot architecture
+                            <select value={pilotArchitecture} onChange={(e) => update({ pilot: e.target.value })}>
+                                <option value="">All pilot architectures</option>
+                                {Object.entries(PILOT_ARCHITECTURE_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={hasCommonBridgeOnly} onChange={(e) => update({ cbridge: e.target.checked ? '1' : '' })} />
+                            {' '}Verified same-organ common-disease pilot bridge
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={highUnderdiagnosisOnly} onChange={(e) => update({ underdiag: e.target.checked ? '1' : '' })} />
+                            {' '}High AD genetic under-diagnosis upside
                         </label>
                         <label>
                             <input type="checkbox" checked={plasmaVerifiedOnly} onChange={(e) => update({ plasma: e.target.checked ? '1' : '' })} />
@@ -555,6 +656,20 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                                 <li>GeneBayes s_het / gnomAD RMC breakpoints / CCRs v2: {num(validation.enrichedAtlasesSummary.strataCoverage?.geneBayesShet)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.regionalMissenseConstraint)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.ccrsV2)} strata</li>
                                 <li>GENCODE v47 isoforms / Stoke TANGO poison exons / UKB-PPP Olink 3072 / Yang CSF proteome: {num(validation.enrichedAtlasesSummary.strataCoverage?.gencodeV47Isoforms)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.tangoPoisonExons)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.ukbPppOlink3072)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.yangCsfProteome)} strata</li>
                                 <li>IMPC unbiased mouse GP / AGR Rat-Fly-Worm-Yeast / MaveDB DMS / Reactome drugged bypass / Active FDA ODD: {num(validation.enrichedAtlasesSummary.strataCoverage?.impcUnbiasedGP)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.agrRatFlyWormYeast)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.mavedbDms)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.reactomeDruggedBypass)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.fdaActiveExactOdd)} strata</li>
+                            </ul>
+                        </>
+                    )}
+                    {validation.commercialPilotSummary && (
+                        <>
+                            <h3>Commercial Potential, Health-System Burden &amp; Rare-to-Common Pilot Summary</h3>
+                            <ul>
+                                <li>HPO clinical severity matched: {num(validation.commercialPilotSummary.strataCoverage?.hpoSeverityMatched)} strata</li>
+                                <li>Same-organ common-disease pilot bridge (OT 26.12): {num(validation.commercialPilotSummary.strataCoverage?.hasSameOrganCommonBridge)} strata</li>
+                                <li>High AD genetic under-diagnosis upside (gnomAD lof.mu / GeneBayes s_het): {num(validation.commercialPilotSummary.strataCoverage?.highUnderdiagnosisUpsideAD)} strata</li>
+                                <li>Biobank Mendelian-ascertainment circularity flagged: {num(validation.commercialPilotSummary.strataCoverage?.biobankCircularityFlagged)} strata</li>
+                                {Object.entries(validation.commercialPilotSummary.archetypes || {}).map(([k, v]) => (
+                                    <li key={k}><strong>{COMMERCIAL_ARCHETYPE_LABELS[k] || k}:</strong> {num(v)} strata</li>
+                                ))}
                             </ul>
                         </>
                     )}

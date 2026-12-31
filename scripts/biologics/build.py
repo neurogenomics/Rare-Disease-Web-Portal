@@ -18,6 +18,12 @@ from scripts.biologics.allelic_architecture import (
     load_uniprot_biologics,
     parse_mondo_isa,
 )
+from scripts.biologics.commercial_pilot import (
+    compute_commercial_and_pilot_potential,
+    load_common_disease_genetics,
+    load_complexportal_partners,
+    load_hpo_severity_atlas,
+)
 from scripts.biologics.competition import assess_stratum_competition, load_competition_landscape
 from scripts.biologics.enriched_atlases import (
     load_agr_multi_species,
@@ -185,6 +191,15 @@ def build(check_lock: bool = True) -> dict:
     fda_index = build_fda_orphan_index(load_fda_orphan_designations(paths["wave2/fda_orphan_designations.xls"]))
     epmc_patents = load_epmc_biologics_patents(paths["wave2/epmc_biologics_patents.json"])
     mouse_id_map = load_human_mouse_identity(paths["wave2/uniprot_human_mouse_identity.tsv.gz"], paths["hgnc_complete_set.txt"])
+
+    # Wave 3 commercial potential, HPO severity & Open Targets 26.12 aggregated common-disease pilot atlases
+    hpo_atlas = load_hpo_severity_atlas(
+        paths["hpoSeverity.json"],
+        paths["phenotype.hpoa"],
+        paths["wave3/ot_26_12_disease_hpo_supplement.json.gz"],
+    )
+    common_gen = load_common_disease_genetics(paths["wave3/opentargets_26_12_common_genetics.json.gz"])
+    cp_partners = load_complexportal_partners(paths["enriched/complexportal_9606.tsv"], uniprot_to_gene)
 
     def gene_enriched_features(g: str) -> dict:
         cr = crispr_ess.get(g) or {}
@@ -372,6 +387,13 @@ def build(check_lock: bool = True) -> dict:
     enriched_coverage_counts = Counter()
     onset_window_counts = Counter()
     prevalence_counts = Counter()
+    commercial_archetype_counts = Counter()
+    commercial_scale_counts = Counter()
+    commercial_qaly_counts = Counter()
+    pilot_bridge_counts = Counter()
+    pilot_arch_counts = Counter()
+    pilot_direction_counts = Counter()
+    commercial_coverage_counts = Counter()
     ent_names = build_entity_names(ds)
 
     # Pre-score all non-G2P pairs in a single vectorized batch (100x faster than per-row predict_proba)
@@ -542,6 +564,29 @@ def build(check_lock: bool = True) -> dict:
             sc=sc, genc=gc, tango=tg, bio=bio_assays.get(g) or {}, enr=enr,
             cs=cs, comp=comp_rec, fda_odd=fda_odd, patents=pat_rec, mouse_id=mouse_id_map.get(g) or {},
         )
+        comm_pilot = compute_commercial_and_pilot_potential(
+            gene=g, entity=ent, disease_name=p["name"] or ent, diagnoses=p["diagnoses"],
+            ancestors=ancestors, modes=sorted(p["modes"]), families=sorted(p["families"]),
+            p_lof=p_lof, p_gof=p_gof, p_dn=p_dn,
+            eligible_modalities=eligible_mods, delivery_tier=delivery_tier,
+            topo=tp, allelic=allelic_block, gn=gn, enr=enr, cs=cs, comp=comp_rec,
+            pathway_neighbors=pw_neighbors, hpo_atlas=hpo_atlas,
+            common_gen=common_gen, cp_partners=cp_partners.get(g, []),
+        )
+        commercial_archetype_counts[comm_pilot["commercialArchetype"]] += 1
+        commercial_scale_counts[comm_pilot["patientPopulation"]["commercialScaleTier"]] += 1
+        commercial_qaly_counts[comm_pilot["healthSystemBurden"]["qalyHorizonTier"]] += 1
+        pilot_bridge_counts[comm_pilot["commonDiseasePilot"]["geneticBridgeTier"]] += 1
+        pilot_arch_counts[comm_pilot["commonDiseasePilot"]["pilotArchitecture"]] += 1
+        pilot_direction_counts[comm_pilot["commonDiseasePilot"]["directionalConcordance"]] += 1
+        if comm_pilot["healthSystemBurden"]["hpoMatchTier"] != "unmapped":
+            commercial_coverage_counts["hpoSeverityMatched"] += 1
+        if comm_pilot["patientPopulation"]["underdiagnosisStatus"] == "high_underdiagnosis_upside_ad":
+            commercial_coverage_counts["highUnderdiagnosisUpsideAD"] += 1
+        if comm_pilot["commonDiseasePilot"]["hasSameOrganBridge"]:
+            commercial_coverage_counts["hasSameOrganCommonBridge"] += 1
+        if comm_pilot["commonDiseasePilot"]["biobankCircularityFlag"]:
+            commercial_coverage_counts["biobankCircularityFlagged"] += 1
         claims = build_six_claims(
             conflict=p["conflict"], multi_family=multi_family, safety_route=safety_route,
             gates=gates, delivery_tier=delivery_tier, topo=tp, unoccupied_ot=unoccupied_ot,
@@ -678,6 +723,7 @@ def build(check_lock: bool = True) -> dict:
             crossSpecies=cs,
             enriched=enr,
             translationalReadiness=tr_readiness,
+            commercialPotential=comm_pilot,
             claims=claims,
         ))
 
@@ -705,6 +751,10 @@ def build(check_lock: bool = True) -> dict:
             en = r["enriched"]
             orp = en.get("orphadata") or {}
             fda_o = cr.get("fdaOrphanDesignations") or {}
+            cp_blk = r.get("commercialPotential") or {}
+            cp_pop = cp_blk.get("patientPopulation") or {}
+            cp_bur = cp_blk.get("healthSystemBurden") or {}
+            cp_pil = cp_blk.get("commonDiseasePilot") or {}
             index_rows.append([
                 r["id"], r["gene"], r["entity"], r["disease"],
                 r["families"], r["posteriors"]["lof"], r["posteriors"]["gof"], r["posteriors"]["dn"],
@@ -731,6 +781,17 @@ def build(check_lock: bool = True) -> dict:
                 int(fda_o.get("activeExactCount", 0)),
                 en.get("shetPostMean"),
                 en.get("mouseProteinIdentityPct"),
+                cp_blk.get("commercialArchetype", ""),
+                cp_pop.get("commercialScaleTier", ""),
+                cp_pop.get("addressableDevMktMid"),
+                cp_pop.get("underdiagnosisStatus", ""),
+                cp_bur.get("qalyHorizonTier", ""),
+                cp_bur.get("unmetAdjustedBurdenMidUsdM"),
+                cp_pil.get("geneticBridgeTier", ""),
+                cp_pil.get("pilotArchitecture", ""),
+                cp_pil.get("directionalConcordance", ""),
+                cp_pil.get("leadCommonDisease", ""),
+                cp_pil.get("leadCommonDevMktPatientsM", 0.0),
             ])
         if i % 40 == 39 or i + 1 == len(sorted_genes):
             shard_hashes[shard_name] = save(folder, shard_name, bucket)
@@ -785,6 +846,16 @@ def build(check_lock: bool = True) -> dict:
             orphadataOnsetWindows=dict(onset_window_counts),
             orphadataPrevalenceClasses=dict(prevalence_counts),
         ),
+        commercialPilotSummary=dict(
+            strataCoverage=dict(commercial_coverage_counts),
+            archetypes=dict(commercial_archetype_counts),
+            scaleTiers=dict(commercial_scale_counts),
+            qalyHorizons=dict(commercial_qaly_counts),
+            geneticBridgeTiers=dict(pilot_bridge_counts),
+            pilotArchitectures=dict(pilot_arch_counts),
+            directionalConcordance=dict(pilot_direction_counts),
+            commonGeneticsProvenance=common_gen.get("provenance") or {},
+        ),
         voiBottlenecks=dict(voi_counts),
         deliveryTiers=dict(delivery_counts),
         modalityCounts=dict(modality_counts),
@@ -800,7 +871,7 @@ def build(check_lock: bool = True) -> dict:
     }
 
     manifest = dict(
-        schemaVersion="1.3.0",
+        schemaVersion="1.4.0",
         version=version,
         mechanismsBaseline=mech_manifest["version"],
         inputs=input_hashes,
@@ -822,6 +893,11 @@ def build(check_lock: bool = True) -> dict:
             strataWithOlink3072=int(enriched_coverage_counts.get("ukbPppOlink3072", 0)),
             strataWithCsfProteome=int(enriched_coverage_counts.get("yangCsfProteome", 0)),
             tmLysosomalMembraneStrata=int(delivery_counts.get("T1b_Lysosomal_Membrane_CellAutonomous", 0)),
+            strataWithHpoSeverity=int(commercial_coverage_counts.get("hpoSeverityMatched", 0)),
+            strataWithSameOrganCommonBridge=int(commercial_coverage_counts.get("hasSameOrganCommonBridge", 0)),
+            rareToCommonFlagshipStrata=int(commercial_archetype_counts.get("A1_Rare_to_Common_Flagship", 0)),
+            ultraRareCommonPilotStrata=int(commercial_archetype_counts.get("A3_UltraRare_Common_Pilot_Play", 0)),
+            highUnderdiagnosisUpsideStrata=int(commercial_coverage_counts.get("highUnderdiagnosisUpsideAD", 0)),
         ),
         hashes=hashes,
         shards=shard_hashes,

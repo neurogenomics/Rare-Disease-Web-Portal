@@ -87,6 +87,14 @@ def verify_release(site: Path = OUT) -> dict:
     assert enr_sum["strataCoverage"]["yangCsfProteome"] >= 200
     assert enr_sum["strataCoverage"]["ensemblMouseIdentity"] >= int(len(seen_ids) * 0.85)
 
+    # 4c. Verify Wave 3 commercial potential, HPO severity & rare-to-common pilot summary coverage
+    comm_sum = val["commercialPilotSummary"]
+    assert comm_sum["strataCoverage"]["hpoSeverityMatched"] >= int(len(seen_ids) * 0.85)
+    assert comm_sum["strataCoverage"]["hasSameOrganCommonBridge"] >= 2_000
+    assert comm_sum["strataCoverage"]["highUnderdiagnosisUpsideAD"] >= 500
+    assert comm_sum["strataCoverage"]["biobankCircularityFlagged"] >= 10
+    assert comm_sum["commonGeneticsProvenance"]["rawSnpGwasSummaryStatsIngested"] == 0
+
     # 5. Verify key adversarial controls in the real genome-wide release!
     # CHD2 upper-tail dosage ceiling blocks uncalibrated single-AAV
     chd2 = [r for (g, _), r in by_gene_entity.items() if g == "CHD2"]
@@ -166,6 +174,54 @@ def verify_release(site: Path = OUT) -> dict:
     ctsf_recs = [r for (g, _), r in by_gene_entity.items() if g == "CTSF"]
     assert ctsf_recs and all(r["competition"]["fdaOrphanDesignations"]["activeExactCount"] == 0 for r in ctsf_recs)
     assert all("translationalReadiness" in r for r in by_gene_entity.values())
+    assert all("commercialPotential" in r for r in by_gene_entity.values())
+
+    # 4. Wave 3 commercial potential & rare-to-common pilot adversarial controls:
+    # - CSF1R ALSP must expose AD genetic under-diagnosis upside (Orphanet CaseNumber=27 -> C2 commercial orphan!)
+    csf1r_alsp = [r for (g, _), r in by_gene_entity.items() if g == "CSF1R" and "leukoencephalopathy" in r["disease"].lower()]
+    assert csf1r_alsp and csf1r_alsp[0]["commercialPotential"]["patientPopulation"]["underdiagnosisStatus"] == "high_underdiagnosis_upside_ad"
+    assert csf1r_alsp[0]["commercialPotential"]["patientPopulation"]["commercialScaleTier"] in ("C1_Blockbuster_Rare", "C2_Commercial_Orphan")
+
+    # - CTSF CLN13 & SCARB2 AMRF must stay confirmed ultra/nano-rare (AR), NOT falsely inflated!
+    assert ctsf_recs[0]["commercialPotential"]["patientPopulation"]["commercialScaleTier"] in ("C3_UltraRare_Specialty", "C4_NanoRare_Academic_or_Pilot")
+    scarb2_amrf = [r for (g, _), r in by_gene_entity.items() if g == "SCARB2" and "action myoclonus" in r["disease"].lower()]
+    assert scarb2_amrf and scarb2_amrf[0]["commercialPotential"]["patientPopulation"]["commercialScaleTier"] == "C4_NanoRare_Academic_or_Pilot"
+    assert scarb2_amrf[0]["commercialPotential"]["commonDiseasePilot"]["leadCommonDisease"] == "Alzheimer disease"
+    assert scarb2_amrf[0]["commercialPotential"]["commonDiseasePilot"]["pilotArchitecture"] == "Type_B_Mechanistic_PoC_Modality_Bridge"
+
+    # - HGSNAT MPS IIIC must catch Orphanet 5.0/100k XML outlier via birth prevalence (0.07/100k -> C3, NOT C1!)
+    hgs_mps = [r for (g, _), r in by_gene_entity.items() if g == "HGSNAT" and "mucopolysaccharidosis type 3c" in r["disease"].lower()]
+    assert hgs_mps and hgs_mps[0]["commercialPotential"]["patientPopulation"]["commercialScaleTier"] == "C3_UltraRare_Specialty"
+
+    # - GBA1 Gaucher -> Parkinson disease (verified concordant upregulate, Type A direct expansion)
+    gba_g = [r for (g, _), r in by_gene_entity.items() if g == "GBA1" and r["disease"].lower() == "gaucher disease"]
+    assert gba_g and gba_g[0]["commercialPotential"]["commonDiseasePilot"]["directionalConcordance"] == "verified_concordant_upregulate"
+    assert gba_g[0]["commercialPotential"]["commonDiseasePilot"]["leadCommonDisease"] == "Parkinson disease"
+    assert gba_g[0]["commercialPotential"]["commonDiseasePilot"]["pilotArchitecture"] == "Type_A_Direct_Asset_Expansion"
+
+    # - PCSK9 ADFH -> Dyslipidemia/Atherosclerosis (verified concordant knockdown via curated GoF + ExWAS protect!)
+    pcsk9_ad = [r for (g, _), r in by_gene_entity.items() if g == "PCSK9" and "autosomal dominant" in r["disease"].lower()]
+    assert pcsk9_ad and pcsk9_ad[0]["commercialPotential"]["commonDiseasePilot"]["directionalConcordance"] == "verified_concordant_knockdown"
+    assert pcsk9_ad[0]["commercialPotential"]["commonDiseasePilot"]["pilotArchitecture"] == "Type_A_Direct_Asset_Expansion"
+
+    # - TYROBP Nasu-Hakola -> TREM2 partner bridge to Alzheimer disease (Type B, pricing-floor insulated!)
+    assert tyrobp_recs[0]["commercialPotential"]["commonDiseasePilot"]["geneticBridgeTier"] == "Tier3_Complex_or_Pathway_Partner_Bridge"
+    assert tyrobp_recs[0]["commercialPotential"]["commonDiseasePilot"]["leadCommonDisease"] == "Alzheimer disease"
+    assert tyrobp_recs[0]["commercialPotential"]["commonDiseasePilot"]["pilotArchitecture"] == "Type_B_Mechanistic_PoC_Modality_Bridge"
+    assert tyrobp_recs[0]["commercialPotential"]["commonDiseasePilot"]["orphanPricingTrap"] == "low_modality_switch_insulated"
+
+    # - PKD1 ADPKD -> CKD biobank Mendelian-ascertainment circularity guard must fire!
+    pkd1_ad = [r for (g, _), r in by_gene_entity.items() if g == "PKD1" and "polycystic kidney" in r["disease"].lower()]
+    assert pkd1_ad and all(r["commercialPotential"]["commonDiseasePilot"]["biobankCircularityFlag"] for r in pkd1_ad)
+
+    # - LRP5 osteopetrosis (GoF) vs Osteoporosis ExWAS (LoF -> risk) must catch opposite-sign directional conflict!
+    lrp5_op = [r for (g, _), r in by_gene_entity.items() if g == "LRP5" and "osteopetrosis" in r["disease"].lower()]
+    assert lrp5_op and lrp5_op[0]["commercialPotential"]["commonDiseasePilot"]["directionalConcordance"] == "directional_conflict_opposite_sign"
+
+    # - PRKCSH polycystic liver disease -> MASLD/liver disorder (strict white-space verified concordant A1 discovery!)
+    prkcsh_r = [r for (g, _), r in by_gene_entity.items() if g == "PRKCSH"]
+    assert prkcsh_r and prkcsh_r[0]["commercialPotential"]["commercialArchetype"] == "A1_Rare_to_Common_Flagship"
+    assert prkcsh_r[0]["commercialPotential"]["commonDiseasePilot"]["directionalConcordance"] == "verified_concordant_upregulate"
 
     # Exact FASTA stop-codon coverage sanity
     assert codons["totalVerifiedNonsenseSnvs"] >= 60_000

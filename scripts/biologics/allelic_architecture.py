@@ -95,6 +95,7 @@ def load_gnomad(path: Path) -> dict[str, dict]:
             out[row["gene"]] = dict(
                 lof_obs=flt("lof.obs"), lof_exp=flt("lof.exp"),
                 lof_oe=flt("lof.oe"), loeuf=flt("lof.oe_ci.upper"),
+                lof_mu=flt("lof.mu"), mis_mu=flt("mis.mu"), lof_possible=flt("lof.possible"),
                 pLI=flt("lof.pLI"), pRec=flt("lof.pRec"), pNull=flt("lof.pNull"),
                 lof_z=flt("lof.z_score"), mis_oe=flt("mis.oe"), mis_z=flt("mis.z_score"),
                 mis_pphen_oe=flt("mis_pphen.oe"),

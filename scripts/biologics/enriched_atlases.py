@@ -424,11 +424,31 @@ def load_agr_multi_species(
 
 
 def load_orphadata_epidemiology(prev_xml: Path, ages_xml: Path, gene_xml: Path) -> dict:
-    """Parse Orphadata epidemiology (point prevalence), age of onset (stage_window), and ORPHA-gene links."""
+    """Parse Orphadata epidemiology (point/birth prevalence, exact AverageValue, CaseNumber), onset age & gene links."""
     by_orpha: dict[str, dict] = defaultdict(lambda: dict(
         orphaCode="", name="", prevalenceClass="", prevalenceGeographic="",
+        pointPrevalencePer100k=None, birthPrevalencePer100k=None, annualIncidencePer100k=None,
+        reportedCases=None, reportedFamilies=None,
         onsetAges=[], inheritances=[], genes=[],
     ))
+
+    def _to_float(txt: str | None) -> float | None:
+        if not txt:
+            return None
+        try:
+            v = float(txt.strip())
+            return v if v > 0 else None
+        except ValueError:
+            return None
+
+    def _to_int(txt: str | None) -> int | None:
+        if not txt:
+            return None
+        try:
+            v = int(round(float(txt.strip())))
+            return v if v > 0 else None
+        except ValueError:
+            return None
 
     # 1. Prevalence (en_product9_prev.xml)
     if prev_xml.exists():
@@ -444,10 +464,34 @@ def load_orphadata_epidemiology(prev_xml: Path, ages_xml: Path, gene_xml: Path) 
                 if name and not rec["name"]:
                     rec["name"] = name
                 best_rank, best_cls, best_geo = 0, "", ""
+                pt_vals: list[tuple[int, float]] = []
+                birth_vals: list[tuple[int, float]] = []
+                inc_vals: list[tuple[int, float]] = []
+                max_cases, max_fams = 0, 0
                 for p in elem.findall(".//Prevalence"):
                     ptype = (p.findtext("PrevalenceType/Name") or "").strip()
                     pcls = (p.findtext("PrevalenceClass/Name") or "").strip()
-                    pgeo = (p.findtext("PrevalenceGeographic/Name") or p.findtext("Country/Name") or "").strip()
+                    pgeo = (
+                        p.findtext("PrevalenceContinent/Name")
+                        or p.findtext("PrevalenceGeographic/Name")
+                        or p.findtext("Country/Name")
+                        or ""
+                    ).strip()
+                    avg_val = _to_float(p.findtext("AverageValue"))
+                    c_num = _to_int(p.findtext("CaseNumber"))
+                    f_num = _to_int(p.findtext("FamilyNumber"))
+                    if c_num and c_num > max_cases:
+                        max_cases = c_num
+                    if f_num and f_num > max_fams:
+                        max_fams = f_num
+                    geo_prio = 2 if pgeo in ("Worldwide", "Europe") else (1 if pgeo.upper() in ("UNITED STATES", "UNITED KINGDOM", "FRANCE", "GERMANY", "ITALY", "JAPAN", "NETHERLANDS", "SPAIN", "AUSTRALIA", "CANADA") else 0)
+                    if avg_val is not None:
+                        if ptype == "Point prevalence":
+                            pt_vals.append((geo_prio, avg_val))
+                        elif ptype == "Prevalence at birth":
+                            birth_vals.append((geo_prio, avg_val))
+                        elif ptype == "Annual incidence":
+                            inc_vals.append((geo_prio, avg_val))
                     if ptype != "Point prevalence" and best_cls:
                         continue
                     rk = PREVALENCE_ORDER.get(pcls, 0)
@@ -460,6 +504,19 @@ def load_orphadata_epidemiology(prev_xml: Path, ages_xml: Path, gene_xml: Path) 
                 if best_cls:
                     rec["prevalenceClass"] = best_cls
                     rec["prevalenceGeographic"] = best_geo
+
+                def _pick_median(vals: list[tuple[int, float]]) -> float | None:
+                    if not vals:
+                        return None
+                    top_p = max(x[0] for x in vals)
+                    cand = sorted(x[1] for x in vals if x[0] == top_p)
+                    return round(cand[len(cand) // 2], 4)
+
+                rec["pointPrevalencePer100k"] = _pick_median(pt_vals)
+                rec["birthPrevalencePer100k"] = _pick_median(birth_vals)
+                rec["annualIncidencePer100k"] = _pick_median(inc_vals)
+                rec["reportedCases"] = max_cases or None
+                rec["reportedFamilies"] = max_fams or None
             elem.clear()
 
     # 2. Age of onset & Inheritance (en_product9_ages.xml)
@@ -568,24 +625,47 @@ def load_reactome_pathway_neighbors(path: Path) -> dict[str, list[dict]]:
 
 
 def resolve_stratum_orphadata(gene: str, diagnoses: list[str] | set[str], orpha: dict) -> dict:
-    """Resolve Orphadata onset window & point prevalence for a stratum (exact ORPHA:ID first, gene fallback)."""
+    """Resolve Orphadata onset window, point/birth prevalence & exact case counts (exact ORPHA:ID first, gene fallback)."""
     by_orpha = orpha.get("byOrpha") or {}
     exact = [by_orpha[d] for d in (diagnoses or ()) if d in by_orpha]
     matched = exact if exact else (orpha.get("byGene") or {}).get(gene, [])
     ages = sorted({a for x in matched for a in (x.get("onsetAges") or ())})
     prevs = [
-        (PREVALENCE_ORDER.get(x["prevalenceClass"], 0), x["prevalenceClass"], x.get("prevalenceGeographic", ""))
+        (PREVALENCE_ORDER.get(x["prevalenceClass"], 0), x["prevalenceClass"], x.get("prevalenceGeographic", ""), len(x.get("genes") or ()))
         for x in matched if x.get("prevalenceClass")
     ]
-    prev_cls, prev_geo = "", ""
+    prev_cls, prev_geo, prev_gene_cnt = "", "", 0
     if prevs:
-        prevs.sort(reverse=True)
-        _, prev_cls, prev_geo = prevs[0]
+        # Prefer gene-specific disorders over giant multi-gene umbrellas when both exist at exact tier
+        specific = [x for x in prevs if x[3] <= 2]
+        pool = specific if specific else prevs
+        pool.sort(reverse=True)
+        _, prev_cls, prev_geo, prev_gene_cnt = pool[0]
+
+    # Prefer gene-specific records (<=2 genes) for exact numeric prevalence to avoid multi-gene umbrella inflation
+    spec_recs = [x for x in matched if len(x.get("genes") or ()) <= 2]
+    num_pool = spec_recs if spec_recs else matched
+    pt_vals = sorted(x["pointPrevalencePer100k"] for x in num_pool if x.get("pointPrevalencePer100k") is not None)
+    birth_vals = sorted(x["birthPrevalencePer100k"] for x in num_pool if x.get("birthPrevalencePer100k") is not None)
+    inc_vals = sorted(x["annualIncidencePer100k"] for x in num_pool if x.get("annualIncidencePer100k") is not None)
+    case_vals = [x["reportedCases"] for x in num_pool if x.get("reportedCases") is not None]
+    fam_vals = [x["reportedFamilies"] for x in num_pool if x.get("reportedFamilies") is not None]
+    inheritances = sorted({inh for x in num_pool for inh in (x.get("inheritances") or ())})
+    orpha_gene_counts = [len(x.get("genes") or ()) for x in num_pool if x.get("genes")]
+    min_orpha_genes = min(orpha_gene_counts) if orpha_gene_counts else (prev_gene_cnt or 1)
     return dict(
         matchTier=("exact_orpha" if exact else ("gene_fallback" if matched else "none")),
         orphaCodes=sorted({x["orphaCode"] for x in matched if x.get("orphaCode")})[:5],
         onsetWindow=classify_onset_window(ages),
         onsetAges=ages,
+        inheritances=inheritances,
         prevalenceClass=prev_cls,
         prevalenceGeographic=prev_geo,
+        pointPrevalencePer100k=pt_vals[len(pt_vals) // 2] if pt_vals else None,
+        birthPrevalencePer100k=birth_vals[len(birth_vals) // 2] if birth_vals else None,
+        annualIncidencePer100k=inc_vals[len(inc_vals) // 2] if inc_vals else None,
+        reportedCases=max(case_vals) if case_vals else None,
+        reportedFamilies=max(fam_vals) if fam_vals else None,
+        orphaGeneCount=int(min_orpha_genes),
+        isMultiGeneUmbrella=bool(min_orpha_genes >= 3),
     )

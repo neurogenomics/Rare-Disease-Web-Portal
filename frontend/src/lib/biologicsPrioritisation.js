@@ -25,6 +25,28 @@ export const ONSET_WINDOW_LABELS = {
     unknown: 'Unmapped onset',
 };
 
+export const COMMERCIAL_ARCHETYPE_LABELS = {
+    A1_Rare_to_Common_Flagship: 'A1 · Rare-to-Common Commercial Flagship',
+    A2_Commercial_Orphan_Standalone: 'A2 · Commercial Orphan Standalone (C1/C2)',
+    A3_UltraRare_Common_Pilot_Play: 'A3 · Ultra/Nano-Rare → Common Pilot Play',
+    A4_UltraRare_NonProfit_BGTC_LifeArc: 'A4 · Ultra/Nano-Rare Non-Profit / BGTC / LifeArc',
+    A5_Occupied_Differentiation_Required: 'A5 · Occupied Approved SoC (Needs Differentiation)',
+    A6_Low_Burden_or_Structural_Barrier: 'A6 · Lower Burden or Antenatal Structural Barrier',
+};
+
+export const COMMERCIAL_SCALE_LABELS = {
+    C1_Blockbuster_Rare: 'C1 · Blockbuster Rare (≥10k dev-mkt)',
+    C2_Commercial_Orphan: 'C2 · Commercial Orphan (1k–10k)',
+    C3_UltraRare_Specialty: 'C3 · Ultra-Rare Specialty (100–1k)',
+    C4_NanoRare_Academic_or_Pilot: 'C4 · Nano-Rare (<100)',
+};
+
+export const PILOT_ARCHITECTURE_LABELS = {
+    Type_A_Direct_Asset_Expansion: 'Type A · Direct Same-Asset Expansion to Common Disease',
+    Type_B_Mechanistic_PoC_Modality_Bridge: 'Type B · Mechanistic PoC Pilot → Scalable Modality Switch',
+    Rare_Standalone_Only: 'Rare Standalone Only (no verified public OT 26.12 common link)',
+};
+
 export const DELIVERY_LABELS = {
     T1a_Secreted_Extracellular: 'T1a · Secreted extracellular (mAb / protein / depot)',
     T1b_Lysosomal_CrossCorrectable: 'T1b · Soluble luminal lysosomal (ERT / BBB-shuttle / HSC)',
@@ -53,6 +75,10 @@ export function parseIndexRows(rawRows) {
             mavedbDmsCount, totalModelSpecies, pathwayNeighborCount,
             scPrimaryBrainCell, csfProteomeVerified, olinkAssayAvailable,
             tangoNmdEvents, fdaActiveExactOdd, shetPostMean, mouseProteinIdentityPct,
+            commercialArchetype, commercialScaleTier, addressableDevMktMid,
+            underdiagnosisStatus, qalyHorizonTier, unmetAdjustedBurdenMidUsdM,
+            geneticBridgeTier, pilotArchitecture, directionalConcordance,
+            leadCommonDisease, leadCommonDevMktPatientsM,
         ] = row;
         if (!id || !gene || !entity || !shard) throw new Error('Malformed biologics index row');
         return {
@@ -95,6 +121,17 @@ export function parseIndexRows(rawRows) {
             fdaActiveExactOdd: Number(fdaActiveExactOdd) || 0,
             shetPostMean: shetPostMean != null ? Number(shetPostMean) : null,
             mouseProteinIdentityPct: mouseProteinIdentityPct != null ? Number(mouseProteinIdentityPct) : null,
+            commercialArchetype: commercialArchetype || '',
+            commercialScaleTier: commercialScaleTier || '',
+            addressableDevMktMid: addressableDevMktMid != null ? Number(addressableDevMktMid) : null,
+            underdiagnosisStatus: underdiagnosisStatus || '',
+            qalyHorizonTier: qalyHorizonTier || '',
+            unmetAdjustedBurdenMidUsdM: unmetAdjustedBurdenMidUsdM != null ? Number(unmetAdjustedBurdenMidUsdM) : null,
+            geneticBridgeTier: geneticBridgeTier || '',
+            pilotArchitecture: pilotArchitecture || '',
+            directionalConcordance: directionalConcordance || '',
+            leadCommonDisease: leadCommonDisease || '',
+            leadCommonDevMktPatientsM: Number(leadCommonDevMktPatientsM) || 0,
         };
     });
 }
@@ -107,6 +144,11 @@ export function filterBiologicsRows(rows, {
     route = '',
     competitionTier = '',
     onsetWindow = '',
+    commercialArchetype = '',
+    commercialScaleTier = '',
+    pilotArchitecture = '',
+    hasCommonBridgeOnly = false,
+    highUnderdiagnosisOnly = false,
     unoccupiedOnly = false,
     strictWhiteSpaceOnly = false,
     biologicWhiteSpaceOnly = false,
@@ -127,6 +169,11 @@ export function filterBiologicsRows(rows, {
         if (route && r.safetyRoute !== route) return false;
         if (competitionTier && r.competitionTier !== competitionTier) return false;
         if (onsetWindow && r.onsetWindow !== onsetWindow) return false;
+        if (commercialArchetype && r.commercialArchetype !== commercialArchetype) return false;
+        if (commercialScaleTier && r.commercialScaleTier !== commercialScaleTier) return false;
+        if (pilotArchitecture && r.pilotArchitecture !== pilotArchitecture) return false;
+        if (hasCommonBridgeOnly && (!r.pilotArchitecture || r.pilotArchitecture === 'Rare_Standalone_Only')) return false;
+        if (highUnderdiagnosisOnly && r.underdiagnosisStatus !== 'high_underdiagnosis_upside_ad') return false;
         if (unoccupiedOnly && !r.unoccupiedOT) return false;
         if (strictWhiteSpaceOnly && !r.strictWhiteSpace) return false;
         if (biologicWhiteSpaceOnly && !r.biologicWhiteSpace) return false;
@@ -178,6 +225,10 @@ export function toBiologicsCsv(rows) {
         'mavedb_dms_count', 'model_species_count', 'reactome_bypass_neighbors',
         'hpa_sc_brain_cell', 'csf_proteome_verified', 'olink_3072_assay',
         'tango_poison_exon_events', 'fda_active_exact_odd', 'genebayes_shet', 'mouse_protein_identity_pct',
+        'commercial_archetype', 'commercial_scale_tier', 'addressable_dev_mkt_mid',
+        'underdiagnosis_status', 'qaly_horizon_tier', 'unmet_adjusted_burden_mid_usd_m',
+        'genetic_bridge_tier', 'pilot_architecture', 'directional_concordance',
+        'lead_common_disease', 'lead_common_dev_mkt_patients_m',
         'clinvar_variants', 'cds_bp', 'tight_paralogs',
     ];
     const esc = (v) => {
@@ -198,6 +249,10 @@ export function toBiologicsCsv(rows) {
             r.crisprCoreEssential ? 'true' : 'false', r.mavedbDmsCount, r.totalModelSpecies, r.pathwayNeighborCount,
             r.scPrimaryBrainCell, r.csfProteomeVerified ? 'true' : 'false', r.olinkAssayAvailable ? 'true' : 'false',
             r.tangoNmdEvents, r.fdaActiveExactOdd, r.shetPostMean ?? '', r.mouseProteinIdentityPct ?? '',
+            r.commercialArchetype, r.commercialScaleTier, r.addressableDevMktMid ?? '',
+            r.underdiagnosisStatus, r.qalyHorizonTier, r.unmetAdjustedBurdenMidUsdM ?? '',
+            r.geneticBridgeTier, r.pilotArchitecture, r.directionalConcordance,
+            r.leadCommonDisease, r.leadCommonDevMktPatientsM,
             r.nVariants, r.cdsBp, r.paralogCount,
         ].map(esc).join(','));
     }

@@ -29,14 +29,17 @@ REQUIRED_GWAS_LEDGER_FIELDS = (
 
 
 def verify_gwas_ledger(ledger: list[dict] | None) -> dict:
-    """Enforce gwas-summary-stats/SKILL.md release-ledger invariants if any GWAS inputs are ever registered."""
+    """Enforce gwas-summary-stats/SKILL.md release-ledger invariants if any raw SNP GWAS inputs are ever registered."""
     if not ledger:
         return dict(
             gwasInputsIngested=0,
-            status="no_gwas_ingested",
-            policy="Strictly aggregate rare-variant curation and reference atlases only; "
-                   "any future common-variant/modifier GWAS input requires a verified release ledger "
-                   "pinning build, ancestry, LD panel, 23andMe/MVP/UKB inclusion, overlap, and authorized route.",
+            status="no_raw_gwas_summary_stats_ingested",
+            aggregatedTargetGeneticsSource="Open Targets Platform 26.12 (evidence_gene_burden ExWAS + evidence_gwas_credible_sets L2G; target-disease aggregates only, zero raw SNP summary stats)",
+            omittedRestrictedCohorts="Public OT 26.12 aggregates exclude restricted 23andMe, MVP, and proprietary cohorts; null or low L2G never proves absence of shared common-disease biology.",
+            policy="Zero raw SNP-level GWAS summary statistics ingested; rare-to-common secondary pilot assessment uses only "
+                   "aggregated target-disease Open Targets 26.12 ExWAS gene-burden and fine-mapped L2G scores with explicit "
+                   "restricted-cohort omission disclosures. Any future raw SNP GWAS summary-statistic input requires a verified "
+                   "release ledger pinning build, ancestry, LD panel, 23andMe/MVP/UKB inclusion, overlap, and authorized route.",
         )
     errors = []
     for i, entry in enumerate(ledger):
@@ -113,6 +116,11 @@ def resolve_input_paths() -> dict[str, Path]:
         "wave2/fda_orphan_designations.xls": BIOLOGICS_RAW / "wave2/fda_orphan_designations.xls",
         "wave2/epmc_biologics_patents.json": BIOLOGICS_RAW / "wave2/epmc_biologics_patents.json",
         "wave2/uniprot_human_mouse_identity.tsv.gz": BIOLOGICS_RAW / "wave2/uniprot_human_mouse_identity.tsv.gz",
+        # Wave 3 commercial potential, HPO severity & Open Targets 26.12 aggregated common-disease pilot inputs
+        "phenotype.hpoa": CACHE / "phenotype.hpoa",
+        "hpoSeverity.json": ROOT / "frontend/src/data/hpoSeverity.json",
+        "wave3/opentargets_26_12_common_genetics.json.gz": BIOLOGICS_RAW / "wave3/opentargets_26_12_common_genetics.json.gz",
+        "wave3/ot_26_12_disease_hpo_supplement.json.gz": BIOLOGICS_RAW / "wave3/ot_26_12_disease_hpo_supplement.json.gz",
     }
 
 

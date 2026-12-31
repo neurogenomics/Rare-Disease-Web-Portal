@@ -119,6 +119,10 @@
     "bytes": 17077322,
     "sha256": "fc4222387a3a348f28f535ceb61155ac4924812ce980af51b7a36c9db09a2165"
   },
+  "hpoSeverity.json": {
+    "bytes": 4748684,
+    "sha256": "784f21415c1a3ea1d787cc5b6a404cf2ef62aad9c419581c131dbef040efc495"
+  },
   "mondo.obo": {
     "bytes": 53435198,
     "sha256": "925a531c463303ea2c00e00ba9c9b36a9651ffcea288134f0bc5c40ee50d65b9"
@@ -158,6 +162,10 @@
   "normalized_features.json.gz": {
     "bytes": 6917174,
     "sha256": "2700eb4ed5308c5bbc1f98b2065f90c1cb7307b9c2d028e8dcd478fc01224403"
+  },
+  "phenotype.hpoa": {
+    "bytes": 36317805,
+    "sha256": "ea804e729c3560e095bfe88b475911006c4abc9150bd64eedb7a0cb0d84e9f74"
   },
   "uniprot_human_biologics.tsv.gz": {
     "bytes": 4330469,
@@ -222,5 +230,13 @@
   "wave2/yang_csf_nn2021.xlsx": {
     "bytes": 6535401,
     "sha256": "4cb75187a9d7fed0fa0c765d2af5063c1dd4f8d72bbcbf9c3619591065d3cbe1"
+  },
+  "wave3/opentargets_26_12_common_genetics.json.gz": {
+    "bytes": 809237,
+    "sha256": "3df2740591334d7410ed8a7e9e784dc5b6bcffc6b9c3ff755d2a246147df4bc3"
+  },
+  "wave3/ot_26_12_disease_hpo_supplement.json.gz": {
+    "bytes": 208968,
+    "sha256": "569cea059c079fb5b94dc3fa052ac35300ca6034dc910de51439c847dcb3fd1e"
   }
 }

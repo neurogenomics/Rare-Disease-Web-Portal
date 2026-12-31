@@ -5,6 +5,11 @@ import unittest
 from pathlib import Path
 
 from scripts.biologics.allelic_architecture import CANONICAL_REPEAT_GENES, decode_stop_codon
+from scripts.biologics.commercial_pilot import (
+    SCALABLE_TYPE_A_MODALITIES,
+    TYPE_B_POC_MODALITIES,
+    compute_commercial_and_pilot_potential,
+)
 from scripts.biologics.competition import (
     GENERIC_DISEASE_TERMS,
     _norm_disease_phrase,
@@ -378,6 +383,141 @@ class BiologicsEngineTests(unittest.TestCase):
         self.assertEqual(tr["biomarkerStatus"], "csf_and_plasma_assay_ready")
         self.assertEqual(tr["isoformStatus"], "verify_brain_dominant_isoform")
         self.assertEqual(tr["stealthCompetitionStatus"], "clear_across_5_registries")
+
+    def test_wave3_commercial_potential_and_rare_to_common_pilot_engine(self):
+        # Exact partition invariant: Type A + Type B must partition all 17 biologic classes with zero typos or overlap!
+        self.assertEqual(SCALABLE_TYPE_A_MODALITIES | TYPE_B_POC_MODALITIES, BIOLOGIC_CLASS_IDS)
+        self.assertEqual(SCALABLE_TYPE_A_MODALITIES & TYPE_B_POC_MODALITIES, frozenset())
+
+        hpo_atlas = dict(
+            sevById={
+                "HP:0000726": ("profound", 30.0, "Dementia"),
+                "HP:0002352": ("severe", 25.0, "Leukoencephalopathy"),
+                "HP:0003124": ("moderate", 14.0, "Hypercholesterolemia"),
+            },
+            hpoaByDiag={
+                "OMIM:221820": {"HP:0000726", "HP:0002352"},
+                "OMIM:603776": {"HP:0003124"},
+            },
+            otByEntity={},
+        )
+        common_gen = dict(
+            genes={
+                "PCSK9": dict(
+                    exwasClinical=[dict(diseaseId="MONDO:0021187", name="hyperlipidemia", score=0.96, dirTrait="protect", oddsRatio=0.54, pExp=-17, cohort="UKB")],
+                    l2gClinical=[dict(diseaseId="MONDO:0005068", name="myocardial infarction", l2g=0.95, score=0.95)],
+                ),
+                "GBA1": dict(
+                    exwasClinical=[dict(diseaseId="MONDO:0005180", name="Parkinson disease", score=0.61, dirTrait="risk", oddsRatio=3.2, pExp=-12, cohort="UKB")],
+                    l2gClinical=[dict(diseaseId="MONDO:0005180", name="Parkinson disease", l2g=0.86, score=0.86)],
+                ),
+                "PKD1": dict(
+                    exwasClinical=[dict(diseaseId="MONDO:0005300", name="chronic kidney disease", score=1.0, dirTrait="risk", oddsRatio=17.8, pExp=-65, cohort="UKB")],
+                    l2gClinical=[],
+                ),
+                "CONFLICTG": dict(
+                    exwasClinical=[dict(diseaseId="MONDO:0004975", name="Alzheimer disease", score=0.70, dirTrait="protect", oddsRatio=0.55, pExp=-9, cohort="UKB")],
+                    l2gClinical=[],
+                ),
+                "TREM2": dict(
+                    exwasClinical=[],
+                    l2gClinical=[dict(diseaseId="MONDO:0004975", name="Alzheimer disease", l2g=0.95, score=0.95)],
+                ),
+                "CTSF": dict(
+                    exwasClinical=[],
+                    l2gClinical=[dict(diseaseId="MONDO:0004979", name="asthma", l2g=0.58, score=0.58)],
+                ),
+            }
+        )
+
+        # 1. CSF1R AD underdiagnosis upside (Orphanet CaseNumber=27 vs Haldane-Kimura ~11k genetic equilibrium)
+        csf1r = compute_commercial_and_pilot_potential(
+            gene="CSF1R", entity="MONDO:0009042", disease_name="adult-onset leukoencephalopathy with axonal spheroids",
+            diagnoses=["OMIM:221820"], ancestors=None, modes=["monoallelic_autosomal"],
+            p_lof=0.85, p_gof=0.05, p_dn=0.10,
+            eligible_modalities=["ex_vivo_hsc_myeloid_replacement"], delivery_tier="T2b_Intracellular_Hematopoietic_Microglia",
+            topo={"brainMicrogliaPct": 0.99}, allelic={"nMissense": 80, "nNmd": 20, "nNmdEscape": 0},
+            gn={"lof_mu": 1.28e-6}, enr={"shetPostMean": 0.036, "csfProteomeVerified": True, "orphadata": {"onsetWindow": "adolescent_or_adult", "prevalenceClass": "<1 / 1 000 000", "reportedCases": 27, "orphaGeneCount": 1, "isMultiGeneUmbrella": False}},
+            cs={"mpMicrogliaGliosis": True}, comp={"tier": "unverified_white_space"}, pathway_neighbors=[],
+            hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+        )
+        self.assertEqual(csf1r["patientPopulation"]["underdiagnosisStatus"], "high_underdiagnosis_upside_ad")
+        self.assertIn(csf1r["patientPopulation"]["commercialScaleTier"], ("C1_Blockbuster_Rare", "C2_Commercial_Orphan"))
+        self.assertEqual(csf1r["healthSystemBurden"]["burdenArchetype"], "progressive_neurodegeneration_dementia")
+        self.assertEqual(csf1r["commercialArchetype"], "A2_Commercial_Orphan_Standalone")
+
+        # 2. CTSF AR confirmed nano-rare + cross-organ asthma GWAS must NOT falsely trigger same-organ neuro pilot!
+        ctsf = compute_commercial_and_pilot_potential(
+            gene="CTSF", entity="MONDO:0014000", disease_name="neuronal ceroid lipofuscinosis 13",
+            diagnoses=["OMIM:221820"], ancestors=None, modes=["biallelic_autosomal"],
+            p_lof=0.99, p_gof=0.005, p_dn=0.005,
+            eligible_modalities=["lysosomal_ert_bbb_shuttle"], delivery_tier="T1b_Lysosomal_CrossCorrectable",
+            topo={"brainNeuralPct": 0.90}, allelic={"nMissense": 3, "nNmd": 13, "nNmdEscape": 0},
+            gn={"lof_mu": 8.29e-7}, enr={"shetPostMean": 0.0029, "csfProteomeVerified": True, "orphadata": {"onsetWindow": "adolescent_or_adult", "prevalenceClass": "<1 / 1 000 000", "reportedCases": 25, "orphaGeneCount": 1, "isMultiGeneUmbrella": False}},
+            cs={"mpNeurodegen": True}, comp={"tier": "unverified_white_space"}, pathway_neighbors=[],
+            hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+        )
+        self.assertEqual(ctsf["patientPopulation"]["underdiagnosisStatus"], "confirmed_nano_rare_ar")
+        self.assertFalse(ctsf["commonDiseasePilot"]["hasSameOrganBridge"])
+        self.assertEqual(len(ctsf["commonDiseasePilot"]["crossOrganCommonLinks"]), 1)
+        self.assertEqual(ctsf["commercialArchetype"], "A4_UltraRare_NonProfit_BGTC_LifeArc")
+
+        # 3. TYROBP AR nano-rare with Reactome partner TREM2 (AD L2G 0.95) -> Type B Mechanistic PoC Pilot & pricing insulated!
+        tyrobp = compute_commercial_and_pilot_potential(
+            gene="TYROBP", entity="MONDO:0009043", disease_name="Nasu-Hakola disease",
+            diagnoses=["OMIM:221820"], ancestors=None, modes=["biallelic_autosomal"],
+            p_lof=0.99, p_gof=0.005, p_dn=0.005,
+            eligible_modalities=["ex_vivo_hsc_myeloid_replacement"], delivery_tier="T2b_Intracellular_Hematopoietic_Microglia",
+            topo={"brainMicrogliaPct": 0.99}, allelic={"nMissense": 0, "nNmd": 10, "nNmdEscape": 0},
+            gn={"lof_mu": 3.98e-7}, enr={"shetPostMean": 0.0095, "orphadata": {"onsetWindow": "adolescent_or_adult", "prevalenceClass": "<1 / 1 000 000", "reportedCases": 100, "orphaGeneCount": 2, "isMultiGeneUmbrella": False}},
+            cs={"mpMicrogliaGliosis": True}, comp={"tier": "unverified_white_space"}, pathway_neighbors=[{"gene": "TREM2"}],
+            hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+        )
+        self.assertEqual(tyrobp["commonDiseasePilot"]["geneticBridgeTier"], "Tier3_Complex_or_Pathway_Partner_Bridge")
+        self.assertEqual(tyrobp["commonDiseasePilot"]["pilotArchitecture"], "Type_B_Mechanistic_PoC_Modality_Bridge")
+        self.assertEqual(tyrobp["commonDiseasePilot"]["orphanPricingTrap"], "low_modality_switch_insulated")
+        self.assertEqual(tyrobp["commercialArchetype"], "A3_UltraRare_Common_Pilot_Play")
+
+        # 4. GBA1 LoF -> Parkinson ExWAS risk (verified concordant upregulate) + Type A scalable BBB-shuttle!
+        gba1 = compute_commercial_and_pilot_potential(
+            gene="GBA1", entity="MONDO:0018150", disease_name="Gaucher disease",
+            diagnoses=["OMIM:221820"], ancestors=None, modes=["biallelic_autosomal"],
+            p_lof=0.99, p_gof=0.005, p_dn=0.005,
+            eligible_modalities=["lysosomal_ert_bbb_shuttle"], delivery_tier="T1b_Lysosomal_CrossCorrectable",
+            topo={"brainNeuralPct": 0.90}, allelic={"nMissense": 100, "nNmd": 50, "nNmdEscape": 0},
+            gn={"lof_mu": 1.0e-6}, enr={"shetPostMean": 0.005, "orphadata": {"onsetWindow": "childhood_postnatal", "prevalenceClass": "1-9 / 100 000", "pointPrevalencePer100k": 1.0, "orphaGeneCount": 1, "isMultiGeneUmbrella": False}},
+            cs={"mpLysosome": True}, comp={"tier": "occupied_approved_exact"}, pathway_neighbors=[],
+            hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+        )
+        self.assertEqual(gba1["commonDiseasePilot"]["directionalConcordance"], "verified_concordant_upregulate")
+        self.assertEqual(gba1["commonDiseasePilot"]["pilotArchitecture"], "Type_A_Direct_Asset_Expansion")
+        self.assertEqual(gba1["healthSystemBurden"]["socUnmetNeedStatus"], "partial_cns_or_modality_gap")
+
+        # 5. PKD1 biobank circularity guard (OR=17.8 with no L2G) & opposite-sign conflict guard
+        pkd1 = compute_commercial_and_pilot_potential(
+            gene="PKD1", entity="MONDO:0008261", disease_name="autosomal dominant polycystic kidney disease",
+            diagnoses=[], ancestors=None, modes=["monoallelic_autosomal"],
+            p_lof=0.99, p_gof=0.005, p_dn=0.005,
+            eligible_modalities=["tango_nmd_diversion_aso"], delivery_tier="T6_Intracellular_Other_or_Unmapped",
+            topo={}, allelic={"nMissense": 10, "nNmd": 100, "nNmdEscape": 0},
+            gn={"lof_mu": 1.93e-6}, enr={"shetPostMean": 0.078, "orphadata": {"onsetWindow": "adolescent_or_adult", "prevalenceClass": "1-5 / 10 000", "orphaGeneCount": 2, "isMultiGeneUmbrella": False}},
+            cs={}, comp={"tier": "unverified_white_space"}, pathway_neighbors=[],
+            hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+        )
+        self.assertTrue(pkd1["commonDiseasePilot"]["biobankCircularityFlag"])
+
+        conflict_g = compute_commercial_and_pilot_potential(
+            gene="CONFLICTG", entity="MONDO:0099999", disease_name="rare dementia X",
+            diagnoses=["OMIM:221820"], ancestors=None, modes=["monoallelic_autosomal"],
+            p_lof=0.95, p_gof=0.02, p_dn=0.03,
+            eligible_modalities=["tango_nmd_diversion_aso"], delivery_tier="T4a_Intracellular_CNS_HighBarrier",
+            topo={"brainNeuralPct": 0.95}, allelic={"nMissense": 0, "nNmd": 20, "nNmdEscape": 0},
+            gn={"lof_mu": 1.0e-6}, enr={"shetPostMean": 0.05, "orphadata": {"onsetWindow": "adolescent_or_adult", "prevalenceClass": "1-9 / 1 000 000", "orphaGeneCount": 1, "isMultiGeneUmbrella": False}},
+            cs={"mpNeurodegen": True}, comp={"tier": "unverified_white_space"}, pathway_neighbors=[],
+            hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+        )
+        self.assertEqual(conflict_g["commonDiseasePilot"]["directionalConcordance"], "directional_conflict_opposite_sign")
+        self.assertFalse(conflict_g["commonDiseasePilot"]["hasSameOrganBridge"])
 
 
 if __name__ == "__main__":
