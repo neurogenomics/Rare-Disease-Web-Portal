@@ -27,7 +27,8 @@ export const ONSET_WINDOW_LABELS = {
 
 export const DELIVERY_LABELS = {
     T1a_Secreted_Extracellular: 'T1a · Secreted extracellular (mAb / protein / depot)',
-    T1b_Lysosomal_CrossCorrectable: 'T1b · Lysosomal (ERT / BBB-shuttle / HSC)',
+    T1b_Lysosomal_CrossCorrectable: 'T1b · Soluble luminal lysosomal (ERT / BBB-shuttle / HSC)',
+    T1b_Lysosomal_Membrane_CellAutonomous: 'T1b-TM · Transmembrane lysosomal (cell-autonomous AAV / HSC only)',
     T1c_Membrane_ECD_Systemic: 'T1c · Membrane ECD systemic (mAb / agonist / LYTAC)',
     T1c_Membrane_ECD_CNS_BBB: 'T1c · Membrane ECD CNS (BBB-shuttle mAb)',
     T2a_Intracellular_Liver: 'T2a · Intracellular liver (LNP-mRNA / GalNAc / AAV)',
@@ -50,6 +51,8 @@ export function parseIndexRows(rawRows) {
             koHomLethal, mpNeuroMicroMyelinLys, tgWtOverexpToxicity, zfinPhenoCount,
             onsetWindow, prevalenceClass, hpaPlasmaVerified, crisprCoreEssential,
             mavedbDmsCount, totalModelSpecies, pathwayNeighborCount,
+            scPrimaryBrainCell, csfProteomeVerified, olinkAssayAvailable,
+            tangoNmdEvents, fdaActiveExactOdd, shetPostMean, mouseProteinIdentityPct,
         ] = row;
         if (!id || !gene || !entity || !shard) throw new Error('Malformed biologics index row');
         return {
@@ -85,6 +88,13 @@ export function parseIndexRows(rawRows) {
             mavedbDmsCount: Number(mavedbDmsCount) || 0,
             totalModelSpecies: Number(totalModelSpecies) || 0,
             pathwayNeighborCount: Number(pathwayNeighborCount) || 0,
+            scPrimaryBrainCell: scPrimaryBrainCell || '',
+            csfProteomeVerified: Boolean(csfProteomeVerified),
+            olinkAssayAvailable: Boolean(olinkAssayAvailable),
+            tangoNmdEvents: Number(tangoNmdEvents) || 0,
+            fdaActiveExactOdd: Number(fdaActiveExactOdd) || 0,
+            shetPostMean: shetPostMean != null ? Number(shetPostMean) : null,
+            mouseProteinIdentityPct: mouseProteinIdentityPct != null ? Number(mouseProteinIdentityPct) : null,
         };
     });
 }
@@ -103,6 +113,9 @@ export function filterBiologicsRows(rows, {
     mouseNeuroPhenocopyOnly = false,
     excludeWtOverexpTox = false,
     plasmaVerifiedOnly = false,
+    csfOrOlinkOnly = false,
+    tangoPoisonExonOnly = false,
+    clearFdaOddOnly = false,
     dmsAssayOnly = false,
     paralogOnly = false,
 } = {}) {
@@ -120,6 +133,9 @@ export function filterBiologicsRows(rows, {
         if (mouseNeuroPhenocopyOnly && !r.mpNeuroMicroMyelinLys) return false;
         if (excludeWtOverexpTox && r.tgWtOverexpToxicity) return false;
         if (plasmaVerifiedOnly && !r.hpaPlasmaVerified) return false;
+        if (csfOrOlinkOnly && !r.csfProteomeVerified && !r.olinkAssayAvailable) return false;
+        if (tangoPoisonExonOnly && r.tangoNmdEvents <= 0) return false;
+        if (clearFdaOddOnly && r.fdaActiveExactOdd > 0) return false;
         if (dmsAssayOnly && r.mavedbDmsCount <= 0) return false;
         if (paralogOnly && r.paralogCount <= 0) return false;
         if (!query) return true;
@@ -160,6 +176,8 @@ export function toBiologicsCsv(rows) {
         'mouse_ko_hom_lethal', 'mouse_ko_neuro_micro_myelin_lys', 'mouse_wt_overexp_tox', 'zfin_pheno_count',
         'orphadata_onset_window', 'orphadata_prevalence', 'hpa_plasma_verified', 'crispr_core_essential',
         'mavedb_dms_count', 'model_species_count', 'reactome_bypass_neighbors',
+        'hpa_sc_brain_cell', 'csf_proteome_verified', 'olink_3072_assay',
+        'tango_poison_exon_events', 'fda_active_exact_odd', 'genebayes_shet', 'mouse_protein_identity_pct',
         'clinvar_variants', 'cds_bp', 'tight_paralogs',
     ];
     const esc = (v) => {
@@ -178,6 +196,8 @@ export function toBiologicsCsv(rows) {
             r.tgWtOverexpToxicity ? 'true' : 'false', r.zfinPhenoCount,
             r.onsetWindow, r.prevalenceClass, r.hpaPlasmaVerified ? 'true' : 'false',
             r.crisprCoreEssential ? 'true' : 'false', r.mavedbDmsCount, r.totalModelSpecies, r.pathwayNeighborCount,
+            r.scPrimaryBrainCell, r.csfProteomeVerified ? 'true' : 'false', r.olinkAssayAvailable ? 'true' : 'false',
+            r.tangoNmdEvents, r.fdaActiveExactOdd, r.shetPostMean ?? '', r.mouseProteinIdentityPct ?? '',
             r.nVariants, r.cdsBp, r.paralogCount,
         ].map(esc).join(','));
     }

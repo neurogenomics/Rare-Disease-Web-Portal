@@ -98,6 +98,21 @@ def resolve_input_paths() -> dict[str, Path]:
         "enriched/mavedb_experiments.json": BIOLOGICS_RAW / "enriched/mavedb_experiments.json",
         "enriched/nih_reporter_biologics_grants.json": BIOLOGICS_RAW / "enriched/nih_reporter_biologics_grants.json",
         "enriched/reactome_pathway_neighbors.json.gz": BIOLOGICS_RAW / "enriched/reactome_pathway_neighbors.json.gz",
+        # Wave 2 translational, sub-gene constraint, single-cell tropism, TANGO poison-exon, CSF/Olink & FDA Orphan atlases
+        "wave2/genebayes_shet_ng2024.xlsx": BIOLOGICS_RAW / "wave2/genebayes_shet_ng2024.xlsx",
+        "wave2/gnomad_v2.1.1_transcripts_with_rmc.tsv": BIOLOGICS_RAW / "wave2/gnomad_v2.1.1_transcripts_with_rmc.tsv",
+        "wave2/exac_regional_missense_constraint.tsv": BIOLOGICS_RAW / "wave2/exac_regional_missense_constraint.tsv",
+        "wave2/ccrs_autosomes_v2.bed.gz": BIOLOGICS_RAW / "wave2/ccrs_autosomes_v2.bed.gz",
+        "wave2/hpa_rna_single_cell_type.tsv.zip": BIOLOGICS_RAW / "wave2/hpa_rna_single_cell_type.tsv.zip",
+        "wave2/gtex_v10_gene_median_tpm.gct.gz": BIOLOGICS_RAW / "wave2/gtex_v10_gene_median_tpm.gct.gz",
+        "wave2/gencode.v47.annotation.gtf.gz": BIOLOGICS_RAW / "wave2/gencode.v47.annotation.gtf.gz",
+        "wave2/tango_lim2020_moesm5.xlsx": BIOLOGICS_RAW / "wave2/tango_lim2020_moesm5.xlsx",
+        "wave2/tango_lim2020_moesm6.xlsx": BIOLOGICS_RAW / "wave2/tango_lim2020_moesm6.xlsx",
+        "wave2/ukb_ppp_olink_nature2023.xlsx": BIOLOGICS_RAW / "wave2/ukb_ppp_olink_nature2023.xlsx",
+        "wave2/yang_csf_nn2021.xlsx": BIOLOGICS_RAW / "wave2/yang_csf_nn2021.xlsx",
+        "wave2/fda_orphan_designations.xls": BIOLOGICS_RAW / "wave2/fda_orphan_designations.xls",
+        "wave2/epmc_biologics_patents.json": BIOLOGICS_RAW / "wave2/epmc_biologics_patents.json",
+        "wave2/uniprot_human_mouse_identity.tsv.gz": BIOLOGICS_RAW / "wave2/uniprot_human_mouse_identity.tsv.gz",
     }
 
 

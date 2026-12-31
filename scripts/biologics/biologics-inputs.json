@@ -166,5 +166,61 @@
   "variant_summary.txt.gz": {
     "bytes": 459392210,
     "sha256": "317873b4521a42fe77aa8114ee0af0f7c508d013f4c4352b32162730bf858065"
+  },
+  "wave2/ccrs_autosomes_v2.bed.gz": {
+    "bytes": 153510897,
+    "sha256": "711e1d46faff85e541a379a402afe27e8d2b4c360c795e1cc92c7ecf41812e19"
+  },
+  "wave2/epmc_biologics_patents.json": {
+    "bytes": 17488,
+    "sha256": "71797e1789573ed000dc3d3c863ac2cb2ec80ce7dd142a035d95a68c62f6f98a"
+  },
+  "wave2/exac_regional_missense_constraint.tsv": {
+    "bytes": 647497,
+    "sha256": "d956a1a0bf36ab336001afbcda9353dfdb74860db768227da99105661167297e"
+  },
+  "wave2/fda_orphan_designations.xls": {
+    "bytes": 8358502,
+    "sha256": "a517c232f3780bcaf6beacd13a64cbb0be7a0e83e79be87542899a88c5b0d857"
+  },
+  "wave2/gencode.v47.annotation.gtf.gz": {
+    "bytes": 58953903,
+    "sha256": "df11938c66d2b39f8ebbdb5f1720919321f9cf9d58f02b019753f6a24ca3db24"
+  },
+  "wave2/genebayes_shet_ng2024.xlsx": {
+    "bytes": 2618737,
+    "sha256": "99fdc177402ce01176f2e125b49691dfe197d1e3a35e8a7f66e75737e09754f0"
+  },
+  "wave2/gnomad_v2.1.1_transcripts_with_rmc.tsv": {
+    "bytes": 2184736,
+    "sha256": "a2785f7873e87c68213ebe1c7e39a9d49431f92753f598955455fe4bfcceb0fe"
+  },
+  "wave2/gtex_v10_gene_median_tpm.gct.gz": {
+    "bytes": 8846936,
+    "sha256": "b951fd32aae5cad48435026e07225860596a411a75efd0519e00f330b7a98294"
+  },
+  "wave2/hpa_rna_single_cell_type.tsv.zip": {
+    "bytes": 16426358,
+    "sha256": "2fdc5094f0182400e6a611ddf66b1251a4c703e45ae0ef72196fae62452160de"
+  },
+  "wave2/tango_lim2020_moesm5.xlsx": {
+    "bytes": 708707,
+    "sha256": "aa48a064cc3da3e68d9abdf5ac28bc4cc5624e9613d60ebcb88e37078446055f"
+  },
+  "wave2/tango_lim2020_moesm6.xlsx": {
+    "bytes": 19677,
+    "sha256": "542a803f884e4f8ad02f98f4747fab7ebc93c2a6971b4e58fb7e03efb9f60c26"
+  },
+  "wave2/ukb_ppp_olink_nature2023.xlsx": {
+    "bytes": 34411394,
+    "sha256": "e174964b81e0d16f84e485593d4b349e9c24790f60983724d4f9f37681938cc7"
+  },
+  "wave2/uniprot_human_mouse_identity.tsv.gz": {
+    "bytes": 306216,
+    "sha256": "8a16ebe71626f5f31f0c0097329842ed62597fd83a3d641d809295a803b4052d"
+  },
+  "wave2/yang_csf_nn2021.xlsx": {
+    "bytes": 6535401,
+    "sha256": "4cb75187a9d7fed0fa0c765d2af5063c1dd4f8d72bbcbf9c3619591065d3cbe1"
   }
 }

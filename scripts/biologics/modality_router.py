@@ -26,22 +26,25 @@ BIOLOGIC_CLASSES: tuple[dict, ...] = (
 BIOLOGIC_CLASS_IDS = frozenset(c["id"] for c in BIOLOGIC_CLASSES)
 
 
-def classify_delivery_tier(up: dict, topo: dict) -> str:
-    """Mutually exclusive primary-organ delivery accessibility tier (UniProt topology -> CellWeaver argmax)."""
+def classify_delivery_tier(up: dict, topo: dict, sc: dict | None = None) -> str:
+    """Mutually exclusive primary-organ delivery accessibility tier (UniProt topology -> HPA 155-cell scRNA -> CellWeaver argmax)."""
     org = topo.get("primaryOrg", "Unmapped_Atlas")
+    sc = sc or {}
     if up.get("is_secreted") and not up.get("is_lysosomal"):
         return "T1a_Secreted_Extracellular"
     if up.get("is_lysosomal"):
-        return "T1b_Lysosomal_CrossCorrectable"
+        if (up.get("n_tm") or 0) == 0:
+            return "T1b_Lysosomal_CrossCorrectable"
+        return "T1b_Lysosomal_Membrane_CellAutonomous"
     if up.get("is_plasma_membrane") and up.get("has_ecd"):
-        return "T1c_Membrane_ECD_CNS_BBB" if org == "Brain_CNS" else "T1c_Membrane_ECD_Systemic"
+        return "T1c_Membrane_ECD_CNS_BBB" if (org == "Brain_CNS" or sc.get("scOligoDominant")) else "T1c_Membrane_ECD_Systemic"
     if org == "Liver":
         return "T2a_Intracellular_Liver"
-    if org in ("Hematopoietic_Immune", "Brain_Microglia"):
+    if org in ("Hematopoietic_Immune", "Brain_Microglia") or sc.get("scMicrogliaDominant"):
         return "T2b_Intracellular_Hematopoietic_Microglia"
     if org == "Eye_Retina":
         return "T3_Intracellular_Eye_Local"
-    if org == "Brain_CNS":
+    if org == "Brain_CNS" or sc.get("scOligoDominant"):
         return "T4a_Intracellular_CNS_HighBarrier"
     if org == "Heart_Muscle":
         return "T4b_Intracellular_Heart_Muscle"
@@ -106,10 +109,16 @@ def route_biologic_modalities(
     rna: dict,
     topo: dict,
     paralogs: list[dict],
+    sc: dict | None = None,
+    tango: dict | None = None,
+    genc: dict | None = None,
 ) -> tuple[list[str], list[str]]:
     """Return (eligible_biologic_ids, guarded_or_contradicted_notes) strictly obeying all 6 safety gates."""
     eligible: list[str] = []
     guarded: list[str] = []
+    sc = sc or {}
+    tango = tango or {}
+    genc = genc or {}
 
     upper_ceiling = gates["gate1UpperDosageCeiling"]
     wt_fragile = gates["gate2FragileWtReserve"]
@@ -147,13 +156,23 @@ def route_biologic_modalities(
             guarded.append("P(DN) >= 0.15 alert: verify absence of dominant-negative poisoning before blind upregulation")
         if up.get("is_secreted") and not up.get("is_lysosomal"):
             eligible.append("recombinant_secreted_protein")
-        if up.get("is_lysosomal") and (up.get("has_signal") or up.get("is_enzyme")):
-            eligible.append("lysosomal_ert_bbb_shuttle")
+        n_tm = int(up.get("n_tm") or 0)
+        if up.get("is_lysosomal"):
+            if n_tm == 0 and (up.get("has_signal") or up.get("is_enzyme")):
+                eligible.append("lysosomal_ert_bbb_shuttle")
+            elif n_tm >= 1:
+                guarded.append(f"Transmembrane lysosomal protein ({n_tm} TM helices) — NOT cross-correctable by soluble ERT; requires cell-autonomous AAV or myeloid replacement")
         if up.get("is_plasma_membrane") and up.get("has_ecd") and up.get("is_receptor"):
             eligible.append("receptor_agonist_biologic")
         if (up.get("is_secreted") or topo.get("liverHepPct", 0) >= 0.90) and not upper_ceiling:
             eligible.append("hepatic_or_secreted_depot_aav_mrna")
-        has_nmd_iso = bool((rna.get("nmdIsoformCount") or 0) > 0 or (rna.get("retainedIntronIsoformCount") or 0) > 0)
+        has_nmd_iso = bool(
+            (rna.get("nmdIsoformCount") or 0) > 0
+            or (rna.get("retainedIntronIsoformCount") or 0) > 0
+            or (genc.get("gencodeNmdTranscripts") or 0) > 0
+            or (genc.get("gencodeRetainedIntrons") or 0) > 0
+            or (tango.get("tangoNmdEvents") or 0) > 0
+        )
         if is_mono and not gates["gate3IntactAlleleAbsent"] and has_nmd_iso and not upper_ceiling and not dn_guard:
             eligible.append("tango_nmd_diversion_aso")
         elif is_mono and gates["gate3IntactAlleleAbsent"]:
@@ -171,7 +190,9 @@ def route_biologic_modalities(
             guarded.append("Upper dosage ceiling (pTriplo >= 0.90 or ClinGen TS=3) blocks uncalibrated AAV/upregulation")
         if is_mono and not gates["gate3IntactAlleleAbsent"] and not upper_ceiling and not dn_guard:
             eligible.append("epigenetic_activation_crispra_zf")
-        if is_bi_or_xl and (topo.get("hematopoieticPct", 0) >= 0.90 or topo.get("brainMicrogliaPct", 0) >= 0.90 or up.get("is_lysosomal")):
+        is_soluble_lyso = bool(up.get("is_lysosomal") and n_tm == 0)
+        is_microglia_dom = bool(topo.get("brainMicrogliaPct", 0) >= 0.90 or sc.get("scMicrogliaDominant"))
+        if is_microglia_dom or is_soluble_lyso or (is_bi_or_xl and topo.get("hematopoieticPct", 0) >= 0.90):
             eligible.append("ex_vivo_hsc_myeloid_replacement")
         if paralogs:
             eligible.append("paralog_or_pathway_bypass")
@@ -244,8 +265,11 @@ def build_six_claims(
         stage_status = "unknown"
         stage_note = f"Orphadata onset: {', '.join(onset_ages[:3])}" if onset_ages else "Postnatal reversibility unverified"
 
-    delivery_status = "supported" if delivery_tier.startswith(("T1a_", "T1b_", "T1c_Membrane_ECD_Systemic", "T2a_", "T2b_", "T3_")) else "unknown"
+    delivery_status = "supported" if delivery_tier.startswith(("T1a_", "T1b_Lysosomal_CrossCorrectable", "T1c_Membrane_ECD_Systemic", "T2a_", "T2b_", "T3_")) else "unknown"
     del_notes = [f"Primary tier: {delivery_tier}"]
+    sc_cell = enr.get("scPrimaryBrainCell")
+    if sc_cell and sc_cell != "low_or_absent_brain":
+        del_notes.append(f"HPA scRNA brain peak: {sc_cell} ({enr.get('scPrimaryBrainNcpm', 0)} nCPM)")
     if enr.get("hpaPlasmaVerified"):
         del_notes.append(f"HPA plasma-verified protein (MS={enr.get('hpaBloodMsPgL') or 'IM'} pg/L)")
     if topo.get("brainNeuralPct", 0) >= 0.90 and topo.get("heartCardioPct", 0) >= 0.90:
@@ -264,6 +288,8 @@ def build_six_claims(
         mech_extras.append(f"ZFIN ({cs['zfinPhenoCount']})")
     if enr.get("mavedbDmsCount", 0) > 0:
         mech_extras.append(f"MaveDB DMS ({enr['mavedbDmsCount']} assays)")
+    if enr.get("rmcHasBreakpoint"):
+        mech_extras.append(f"gnomAD RMC min O/E={enr.get('rmcMinOe')}")
 
     dir_notes = []
     if dir_status == "unknown":
@@ -276,28 +302,48 @@ def build_six_claims(
         dir_notes.append(f"Sanger CRISPR core cell-essential ({enr.get('crisprEssentialFrac', 0):.0%} of cell lines) — avoid permanent complete KO")
     elif cs.get("koHomLethal"):
         dir_notes.append("Mouse Hom-KO lethal — caution for irreversible permanent knockdown")
+    shet_v = enr.get("shetPostMean")
+    if shet_v is not None and shet_v >= 0.15 and not gates.get("gate2FragileWtReserve"):
+        dir_notes.append(f"GeneBayes s_het={shet_v:.3f} (short-gene heterozygous selection alert) — verify WT reserve before knockdown")
 
     comp_tier = comp.get("tier")
     prev_cls = (enr.get("orphadata") or {}).get("prevalenceClass")
     prev_tag = f" [Orphadata prevalence: {prev_cls}]" if prev_cls else ""
     nih_active = (enr.get("nihGrants") or {}).get("activeGrants", 0)
     nih_tag = f" · NIH RePORTER: {nih_active} active grant(s) flagged" if nih_active else ""
+    fda_odd = comp.get("fdaOrphanDesignations") or {}
+    fda_active = fda_odd.get("activeExactCount", 0)
+    fda_tag = f" · FDA ODD: {fda_active} active exact designation(s)" if fda_active else ""
 
     if comp_tier == "occupied_approved_exact":
         inc_note = "Occupied — approved therapy exists for this target/disease (OT 26.12 / curated)" + prev_tag
     elif comp_tier == "occupied_clinical_biologic_exact":
         mods = ", ".join(comp.get("activeBiologicModalities") or []) or "biologic"
-        inc_note = f"Occupied — active clinical biologic program(s) ({mods}) in CT.gov/OT 26.12" + prev_tag
+        inc_note = f"Occupied — active clinical biologic program(s) ({mods}) in CT.gov/OT 26.12" + prev_tag + fda_tag
     elif comp_tier == "occupied_clinical_small_mol_exact":
-        inc_note = "Biologic white space within clinically validated target (active small-molecule trials only)" + prev_tag + nih_tag
+        inc_note = "Biologic white space within clinically validated target (active small-molecule trials only)" + prev_tag + fda_tag + nih_tag
     elif comp_tier == "occupied_target_adjacent_indication":
-        inc_note = "Target has active/approved drugs in adjacent indication(s); exact indication unverified" + prev_tag + nih_tag
+        inc_note = "Target has active/approved drugs in adjacent indication(s); exact indication unverified" + prev_tag + fda_tag + nih_tag
     elif comp_tier == "occupied_disease_pathway_competitor":
-        inc_note = "Same disease has pathway/downstream competitors on other targets; direct target unverified" + prev_tag + nih_tag
+        inc_note = "Same disease has pathway/downstream competitors on other targets; direct target unverified" + prev_tag + fda_tag + nih_tag
     elif comp_tier == "unverified_white_space":
-        inc_note = "Unverified white space — 0 hits across OT 26.12 (target+disease), CT.gov v2 biologics & curated approvals" + prev_tag + nih_tag
+        inc_note = "Unverified white space — 0 hits across OT 26.12 (target+disease), CT.gov v2 biologics & curated approvals" + prev_tag + fda_tag + nih_tag
     else:
         inc_note = "Unverified absence in Open Targets (check CT.gov/patents/preclinical)" if unoccupied_ot else "Active or approved disease-scoped Open Targets program present"
+
+    # Claim 5: Target-engagement assay readiness (CSF SomaScan + Olink 3072 + HPA MS plasma) alongside clinical endpoint audit
+    ep_parts = []
+    if enr.get("csfProteomeVerified"):
+        ep_parts.append("human CSF QC-verified (Yang 2021)")
+    if enr.get("olinkAssayAvailable"):
+        ep_parts.append(f"UKB-PPP Olink {enr.get('olinkId')} ({enr.get('olinkPctBelowLod')}%<LOD)")
+    if enr.get("hpaPlasmaVerified"):
+        ep_parts.append("HPA plasma MS/IM verified")
+    ep_note = (
+        ("Target-engagement biomarker assays ready: " + "; ".join(ep_parts) + " — still requires natural-history clinical progression endpoint audit")
+        if ep_parts
+        else "Requires both target-engagement biomarker assay development and natural-history clinical endpoint audit"
+    )
 
     return {
         "mechanism": dict(
@@ -320,7 +366,7 @@ def build_six_claims(
             conflict=False,
             note="; ".join(del_notes),
         ),
-        "endpoint_measurability": dict(status="unknown", conflict=False, note="Requires natural-history & patient-meaningful endpoint audit"),
+        "endpoint_measurability": dict(status="unknown", conflict=False, note=ep_note),
         "incremental_value": dict(
             status="unknown",
             conflict=False,

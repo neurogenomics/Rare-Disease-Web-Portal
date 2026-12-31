@@ -49,6 +49,21 @@ from scripts.biologics.modality_router import (
     evaluate_safety_gates,
     route_biologic_modalities,
 )
+from scripts.biologics.wave2_atlases import (
+    build_fda_orphan_index,
+    compute_translational_readiness,
+    load_biomarker_assays,
+    load_ccrs_v2,
+    load_epmc_biologics_patents,
+    load_fda_orphan_designations,
+    load_gencode_v47_isoforms,
+    load_genebayes_shet,
+    load_hpa_single_cell_tropism,
+    load_human_mouse_identity,
+    load_regional_missense_constraint,
+    load_tango_poison_exons,
+    match_stratum_fda_orphan,
+)
 from scripts.mechanism_alleles import STORE, exons, genes
 from scripts.mechanism_classes import OUT as MECH_OUT, build_entity_names, census, is_structural_duplication_entity
 from scripts.priority.build import encode, save
@@ -135,7 +150,7 @@ def build(check_lock: bool = True) -> dict:
     )
     crispr_ess = load_sanger_crispr_essentiality(paths["enriched/sanger_binaryDepScores.tsv.zip"])
     up_ext = load_uniprot_structural_ext(paths["enriched/uniprot_structural_ext.tsv.gz"])
-    gtex_tpm = load_gtex_v8_tissue_tpm(paths["enriched/gtex_v8_gene_median_tpm.gct.gz"])
+    gtex_tpm = load_gtex_v8_tissue_tpm(paths["wave2/gtex_v10_gene_median_tpm.gct.gz"])
     hpa_sec = load_hpa_secretome_and_brain(paths["enriched/proteinatlas.tsv.zip"])
     impc_unbiased = load_impc_unbiased_phenotypes(
         paths["enriched/impc_genotype_phenotype.csv.gz"], paths["mpo/HMD_HumanPhenotype.rpt"]
@@ -156,16 +171,51 @@ def build(check_lock: bool = True) -> dict:
     nih_grants = load_nih_reporter_grants(paths["enriched/nih_reporter_biologics_grants.json"])
     reactome_bypass = load_reactome_pathway_neighbors(paths["enriched/reactome_pathway_neighbors.json.gz"])
 
+    # Wave 2 translational & sub-gene constraint atlases
+    shet_map = load_genebayes_shet(paths["wave2/genebayes_shet_ng2024.xlsx"], paths["hgnc_complete_set.txt"])
+    rmc_map = load_regional_missense_constraint(
+        paths["wave2/gnomad_v2.1.1_transcripts_with_rmc.tsv"],
+        paths["wave2/exac_regional_missense_constraint.tsv"],
+    )
+    ccr_map = load_ccrs_v2(paths["wave2/ccrs_autosomes_v2.bed.gz"])
+    hpa_sc = load_hpa_single_cell_tropism(paths["wave2/hpa_rna_single_cell_type.tsv.zip"])
+    genc_iso = load_gencode_v47_isoforms(paths["wave2/gencode.v47.annotation.gtf.gz"])
+    tango_pe = load_tango_poison_exons(paths["wave2/tango_lim2020_moesm5.xlsx"], paths["wave2/tango_lim2020_moesm6.xlsx"])
+    bio_assays = load_biomarker_assays(paths["wave2/ukb_ppp_olink_nature2023.xlsx"], paths["wave2/yang_csf_nn2021.xlsx"])
+    fda_index = build_fda_orphan_index(load_fda_orphan_designations(paths["wave2/fda_orphan_designations.xls"]))
+    epmc_patents = load_epmc_biologics_patents(paths["wave2/epmc_biologics_patents.json"])
+    mouse_id_map = load_human_mouse_identity(paths["wave2/uniprot_human_mouse_identity.tsv.gz"], paths["hgnc_complete_set.txt"])
+
     def gene_enriched_features(g: str) -> dict:
         cr = crispr_ess.get(g) or {}
         cp = cp_stoich.get(g) or {}
         ue = up_ext.get(g) or {}
         gt = gtex_tpm.get(g) or {}
         hp = hpa_sec.get(g) or {}
+        sh = shet_map.get(g) or {}
+        rm = rmc_map.get(g) or {}
+        cc = ccr_map.get(g) or {}
+        sc = hpa_sc.get(g) or {}
+        gc = genc_iso.get(g) or {}
+        tg = tango_pe.get(g) or {}
+        ba = bio_assays.get(g) or {}
+        mi = mouse_id_map.get(g) or {}
         return dict(
             alphaMissenseMean=am_gene.get(g),
             crisprEssentialFrac=cr.get("crisprEssentialFrac"),
             crisprCoreEssential=bool(cr.get("crisprCoreEssential")),
+            shetPostMean=sh.get("shetPostMean"),
+            shetLower95=sh.get("shetLower95"),
+            shetUpper95=sh.get("shetUpper95"),
+            rmcHasBreakpoint=bool(rm.get("rmcHasBreakpoint")),
+            rmcRegionCount=int(rm.get("rmcRegionCount", 0)),
+            rmcMinOe=rm.get("rmcMinOe"),
+            rmcOeContrast=rm.get("rmcOeContrast"),
+            rmcMaxChisq=rm.get("rmcMaxChisq"),
+            rmcMostConstrainedSpan=rm.get("rmcMostConstrainedSpan", ""),
+            ccrMaxPct=cc.get("ccrMaxPct"),
+            ccrFracGe95=cc.get("ccrFracGe95"),
+            ccrBpGe99=int(cc.get("ccrBpGe99", 0)),
             cpComplexCount=cp.get("cpComplexCount", 0),
             cpMaxSubunitCopy=cp.get("cpMaxSubunitCopy", 0),
             cpMaxComplexSize=cp.get("cpMaxComplexSize", 0),
@@ -185,6 +235,36 @@ def build(check_lock: bool = True) -> dict:
             gtexBloodTpm=gt.get("gtexBloodTpm"),
             gtexBrainToMax=gt.get("gtexBrainToMax"),
             gtexBrainHeartDual=bool(gt.get("gtexBrainHeartDual")),
+            scPrimaryBrainCell=sc.get("scPrimaryBrainCell", ""),
+            scPrimaryBrainNcpm=sc.get("scPrimaryBrainNcpm"),
+            scMicroglia=sc.get("scMicroglia"),
+            scOligodendrocyte=sc.get("scOligodendrocyte"),
+            scAstrocyte=sc.get("scAstrocyte"),
+            scNeuronMax=sc.get("scNeuronMax"),
+            scEndothelial=sc.get("scEndothelial"),
+            scCardiomyocyte=sc.get("scCardiomyocyte"),
+            scHepatocyte=sc.get("scHepatocyte"),
+            scMicrogliaShare=sc.get("scMicrogliaShare"),
+            scOligoShare=sc.get("scOligoShare"),
+            scMicrogliaDominant=bool(sc.get("scMicrogliaDominant")),
+            scOligoDominant=bool(sc.get("scOligoDominant")),
+            gencodeCodingIsoforms=int(gc.get("gencodeCodingIsoforms", 0)),
+            gencodeNmdTranscripts=int(gc.get("gencodeNmdTranscripts", 0)),
+            gencodeRetainedIntrons=int(gc.get("gencodeRetainedIntrons", 0)),
+            hasManePlusClinical=bool(gc.get("hasManePlusClinical")),
+            tangoNmdEvents=int(tg.get("tangoNmdEvents", 0)),
+            tangoAsTypes=tg.get("tangoAsTypes", []),
+            tangoChxValidated=bool(tg.get("tangoChxValidated")),
+            olinkAssayAvailable=bool(ba.get("olinkAssayAvailable")),
+            olinkId=ba.get("olinkId", ""),
+            olinkPanel=ba.get("olinkPanel", ""),
+            olinkPctBelowLod=ba.get("olinkPctBelowLod"),
+            olinkCvPct=ba.get("olinkCvPct"),
+            csfProteomeVerified=bool(ba.get("csfProteomeVerified")),
+            brainProteomeVerified=bool(ba.get("brainProteomeVerified")),
+            somaPlasmaVerified=bool(ba.get("somaPlasmaVerified")),
+            mouseProteinIdentityPct=mi.get("mouseProteinIdentityPct"),
+            mouseHomologyType=mi.get("mouseHomologyType", ""),
             hpaSecretomeLoc=hp.get("hpaSecretomeLoc", ""),
             hpaSecretedToBlood=bool(hp.get("hpaSecretedToBlood")),
             hpaSecretedToBrain=bool(hp.get("hpaSecretedToBrain")),
@@ -376,10 +456,14 @@ def build(check_lock: bool = True) -> dict:
             has_p_nmd = bool((p_rna.get("nmdIsoformCount") or 0) > 0 or (p_rna.get("retainedIntronIsoformCount") or 0) > 0)
             g_paralogs.append(dict(gene=par["gene"], groups=par["groups"], hasNmdSpliceIsoform=has_p_nmd))
 
+        sc = hpa_sc.get(g) or {}
+        gc = genc_iso.get(g) or {}
+        tg = tango_pe.get(g) or {}
         eligible_mods, guarded_notes = route_biologic_modalities(
             has_lof=has_lof, has_gof=has_gof, has_dn=has_dn, has_ts=has_ts,
             is_mono=is_mono, is_bi_or_xl=(is_bi or is_xl), cds_bp=cds_bp,
             gates=gates, up=up, cv=cv_active, rna=rna, topo=tp, paralogs=g_paralogs,
+            sc=sc, tango=tg, genc=gc,
         )
         cs = dict(mpo.get(g, {}))
         im_u = impc_unbiased.get(g)
@@ -408,7 +492,15 @@ def build(check_lock: bool = True) -> dict:
                 activeGrants=int(nih_rec["activeGrants"]),
                 topGrants=(nih_rec.get("topGrants") or [])[:3],
             )
-        pw_neighbors = reactome_bypass.get(g, [])
+        # Annotate directional epistasis caution on undirected Reactome neighbors (e.g. upstream receptor mAb cannot rescue obligatory downstream adaptor/kinase LoF!)
+        pw_neighbors = []
+        for nb in reactome_bypass.get(g, []):
+            nb_up = uniprot.get(nb["gene"], {})
+            dir_caution = bool(has_lof and nb_up.get("is_receptor") and not up.get("is_receptor"))
+            nb_copy = dict(nb)
+            if dir_caution:
+                nb_copy["directionCaution"] = "Upstream receptor drug may fail if target is an obligatory downstream adaptor/effector (verify epistasis)"
+            pw_neighbors.append(nb_copy)
 
         if cs.get("tgWtOverexpToxicity") and has_lof and not gates["gate1UpperDosageCeiling"]:
             guarded_notes = list(guarded_notes) + [
@@ -418,25 +510,74 @@ def build(check_lock: bool = True) -> dict:
             guarded_notes = list(guarded_notes) + [
                 f"Sanger CRISPR core cell-essential ({enr.get('crisprEssentialFrac', 0):.0%} of human lines) — avoid permanent complete knockout"
             ]
+        if enr.get("shetPostMean") is not None and enr["shetPostMean"] >= 0.15 and not gates["gate2FragileWtReserve"] and (has_gof or has_dn or has_ts):
+            guarded_notes = list(guarded_notes) + [
+                f"GeneBayes s_het={enr['shetPostMean']:.3f} (short-gene heterozygous constraint) — verify WT reserve before non-selective knockdown"
+            ]
         comp_rec = assess_stratum_competition(g, ent, p["name"] or ent, p["diagnoses"], ds, ancestors, comp)
         if enr.get("nihGrants"):
             comp_rec["nihReporterPreclinical"] = enr["nihGrants"]
-        delivery_tier = classify_delivery_tier(up, tp)
+        fda_odd = match_stratum_fda_orphan(
+            g, p["name"] or ent, p["diagnoses"], ds, fda_index,
+            comp.get("hgncNames"), comp.get("mondoSynonyms"), ent,
+        )
+        comp_rec["fdaOrphanDesignations"] = fda_odd
+        pat_rec = epmc_patents.get(g) or {}
+        if pat_rec:
+            comp_rec["epmcPatents"] = dict(patentHits=int(pat_rec.get("patentHits", 0)), topPatents=(pat_rec.get("topPatents") or [])[:3])
+        delivery_tier = classify_delivery_tier(up, tp, sc)
+        allelic_block = dict(
+            cdsBp=cds_bp, exonCount=gf.get("exon_count", 0),
+            exonIneligibleForStopSeries=bool(gf.get("exon_ineligible_for_stop_series")),
+            nTotal=cv_active.get("n_total", 0), nNonsense=cv_active.get("n_nonsense", 0),
+            nFrameshift=cv_active.get("n_frameshift", 0), nSplice=cv_active.get("n_splice", 0),
+            nMissense=cv_active.get("n_missense", 0), nCnvDel=cv_active.get("n_cnv_del", 0),
+            nCnvDup=cv_active.get("n_cnv_dup", 0), nNmd=cv_active.get("n_plof_nmd", 0),
+            nNmdEscape=cv_active.get("n_plof_escape", 0), nAbe=cv_active.get("n_abe", 0),
+            nCbe=cv_active.get("n_cbe", 0), ptcCodons=cv_active.get("ptc_codons", {}),
+        )
+        tr_readiness = compute_translational_readiness(
+            gene=g, is_bi_or_xl=(is_bi or is_xl), is_mono=is_mono, delivery_tier=delivery_tier,
+            up=up, allelic=allelic_block, eligible_modalities=eligible_mods,
+            sc=sc, genc=gc, tango=tg, bio=bio_assays.get(g) or {}, enr=enr,
+            cs=cs, comp=comp_rec, fda_odd=fda_odd, patents=pat_rec, mouse_id=mouse_id_map.get(g) or {},
+        )
         claims = build_six_claims(
             conflict=p["conflict"], multi_family=multi_family, safety_route=safety_route,
             gates=gates, delivery_tier=delivery_tier, topo=tp, unoccupied_ot=unoccupied_ot,
             competition=comp_rec, cross_species=cs, enriched=enr,
         )
 
-        # Enriched coverage counters
+        # Enriched + Wave 2 coverage counters
         if enr.get("alphaMissenseMean") is not None:
             enriched_coverage_counts["alphaMissense"] += 1
         if enr.get("crisprEssentialFrac") is not None:
             enriched_coverage_counts["sangerCrispr"] += 1
+        if enr.get("shetPostMean") is not None:
+            enriched_coverage_counts["geneBayesShet"] += 1
+        if enr.get("rmcHasBreakpoint"):
+            enriched_coverage_counts["regionalMissenseConstraint"] += 1
+        if enr.get("ccrMaxPct") is not None:
+            enriched_coverage_counts["ccrsV2"] += 1
+        if enr.get("scPrimaryBrainCell"):
+            enriched_coverage_counts["hpaSingleCellTropism"] += 1
+        if enr.get("gencodeCodingIsoforms", 0) > 0:
+            enriched_coverage_counts["gencodeV47Isoforms"] += 1
+        if enr.get("tangoNmdEvents", 0) > 0:
+            enriched_coverage_counts["tangoPoisonExons"] += 1
+        if enr.get("olinkAssayAvailable"):
+            enriched_coverage_counts["ukbPppOlink3072"] += 1
+        if enr.get("csfProteomeVerified"):
+            enriched_coverage_counts["yangCsfProteome"] += 1
+        if enr.get("mouseProteinIdentityPct") is not None:
+            enriched_coverage_counts["ensemblMouseIdentity"] += 1
+        if fda_odd.get("activeExactCount", 0) > 0:
+            enriched_coverage_counts["fdaActiveExactOdd"] += 1
         if enr.get("cpComplexCount", 0) > 0:
             enriched_coverage_counts["complexPortal"] += 1
         if enr.get("gtexBrainMaxTpm") is not None:
             enriched_coverage_counts["gtexV8"] += 1
+            enriched_coverage_counts["gtexV10"] += 1
         if enr.get("hpaPlasmaVerified"):
             enriched_coverage_counts["hpaPlasmaVerified"] += 1
         if cs.get("impcUnbiasedHomCount", 0) > 0 or cs.get("impcUnbiasedHetCount", 0) > 0:
@@ -516,25 +657,19 @@ def build(check_lock: bool = True) -> dict:
             deliveryTier=delivery_tier, topology=tp,
             uniprot=dict(
                 secreted=bool(up.get("is_secreted")), lysosomal=bool(up.get("is_lysosomal")),
+                nTm=int(up.get("n_tm") or 0),
                 plasmaMembraneEcd=bool(up.get("is_plasma_membrane") and up.get("has_ecd")),
                 ecdAa=up.get("ecd_aa", 0), homomer=bool(up.get("is_homomer")),
                 structural=bool(up.get("is_structural")), channel=bool(up.get("is_channel")),
             ),
-            allelic=dict(
-                cdsBp=cds_bp, exonCount=gf.get("exon_count", 0),
-                exonIneligibleForStopSeries=bool(gf.get("exon_ineligible_for_stop_series")),
-                nTotal=cv_active.get("n_total", 0), nNonsense=cv_active.get("n_nonsense", 0),
-                nFrameshift=cv_active.get("n_frameshift", 0), nSplice=cv_active.get("n_splice", 0),
-                nMissense=cv_active.get("n_missense", 0), nCnvDel=cv_active.get("n_cnv_del", 0),
-                nCnvDup=cv_active.get("n_cnv_dup", 0), nNmd=cv_active.get("n_plof_nmd", 0),
-                nNmdEscape=cv_active.get("n_plof_escape", 0), nAbe=cv_active.get("n_abe", 0),
-                nCbe=cv_active.get("n_cbe", 0), ptcCodons=cv_active.get("ptc_codons", {}),
-            ),
+            allelic=allelic_block,
             dosageConstraint=dict(
                 loeuf=gn.get("loeuf"), misZ=gn.get("mis_z"),
                 pHaplo=co.get("pHaplo"), pTriplo=co.get("pTriplo"),
                 clingenHi=gd.get("hi"), clingenTs=gd.get("ts"),
                 regionTs3=reg_ts3.get(g, []),
+                shetPostMean=enr.get("shetPostMean"),
+                rmcMinOe=enr.get("rmcMinOe"),
             ),
             paralogs=g_paralogs[:8],
             pathwayNeighbors=pw_neighbors[:6],
@@ -542,6 +677,7 @@ def build(check_lock: bool = True) -> dict:
             competition=comp_rec,
             crossSpecies=cs,
             enriched=enr,
+            translationalReadiness=tr_readiness,
             claims=claims,
         ))
 
@@ -568,6 +704,7 @@ def build(check_lock: bool = True) -> dict:
             cr = r["competition"]
             en = r["enriched"]
             orp = en.get("orphadata") or {}
+            fda_o = cr.get("fdaOrphanDesignations") or {}
             index_rows.append([
                 r["id"], r["gene"], r["entity"], r["disease"],
                 r["families"], r["posteriors"]["lof"], r["posteriors"]["gof"], r["posteriors"]["dn"],
@@ -587,6 +724,13 @@ def build(check_lock: bool = True) -> dict:
                 int(en.get("mavedbDmsCount", 0)),
                 int(cs.get("totalModelSpeciesWithPheno", 0)),
                 len(r.get("pathwayNeighbors") or ()),
+                en.get("scPrimaryBrainCell", ""),
+                bool(en.get("csfProteomeVerified")),
+                bool(en.get("olinkAssayAvailable")),
+                int(en.get("tangoNmdEvents", 0)),
+                int(fda_o.get("activeExactCount", 0)),
+                en.get("shetPostMean"),
+                en.get("mouseProteinIdentityPct"),
             ])
         if i % 40 == 39 or i + 1 == len(sorted_genes):
             shard_hashes[shard_name] = save(folder, shard_name, bucket)
@@ -656,7 +800,7 @@ def build(check_lock: bool = True) -> dict:
     }
 
     manifest = dict(
-        schemaVersion="1.2.0",
+        schemaVersion="1.3.0",
         version=version,
         mechanismsBaseline=mech_manifest["version"],
         inputs=input_hashes,
@@ -673,6 +817,11 @@ def build(check_lock: bool = True) -> dict:
             strataWithMouseKoData=int(mpo_coverage_counts.get("hasMouseKoData", 0)),
             strataWithOrphadataOnset=int(enriched_coverage_counts.get("orphadataOnset", 0)),
             strataWithReactomeBypass=int(enriched_coverage_counts.get("reactomeDruggedBypass", 0)),
+            strataWithHpaSingleCell=int(enriched_coverage_counts.get("hpaSingleCellTropism", 0)),
+            strataWithTangoPoisonExon=int(enriched_coverage_counts.get("tangoPoisonExons", 0)),
+            strataWithOlink3072=int(enriched_coverage_counts.get("ukbPppOlink3072", 0)),
+            strataWithCsfProteome=int(enriched_coverage_counts.get("yangCsfProteome", 0)),
+            tmLysosomalMembraneStrata=int(delivery_counts.get("T1b_Lysosomal_Membrane_CellAutonomous", 0)),
         ),
         hashes=hashes,
         shards=shard_hashes,

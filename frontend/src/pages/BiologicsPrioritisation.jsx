@@ -112,6 +112,34 @@ function StratumDetail({ detail, classMap }) {
                                 : ''}
                         </p>
                     )}
+                    {detail.competition.fdaOrphanDesignations && (
+                        <p>
+                            <strong>FDA Orphan Drug Designations (1983–2026):</strong>{' '}
+                            {num(detail.competition.fdaOrphanDesignations.activeExactCount)} active exact ({num(detail.competition.fdaOrphanDesignations.exactCount)} total exact, {num(detail.competition.fdaOrphanDesignations.adjacentCount)} adjacent)
+                            {detail.competition.fdaOrphanDesignations.topExact?.[0]
+                                ? ` · ${detail.competition.fdaOrphanDesignations.topExact[0].product} [${detail.competition.fdaOrphanDesignations.topExact[0].date}, ${detail.competition.fdaOrphanDesignations.topExact[0].status}]`
+                                : ''}
+                        </p>
+                    )}
+                    {detail.competition.epmcPatents && (
+                        <p>
+                            <strong>Europe PMC SRC:PAT patents (EPO/WIPO/USPTO):</strong>{' '}
+                            {num(detail.competition.epmcPatents.patentHits)} hits
+                        </p>
+                    )}
+                </section>
+            )}
+            {detail.translationalReadiness && (
+                <section>
+                    <h3>Go-to-GMP Translational Readiness Audit (6 Independent Gates)</h3>
+                    <ul>
+                        <li><strong>Cell-type &amp; vector match:</strong> {detail.translationalReadiness.cellTypeVectorNote}</li>
+                        <li><strong>CRIM / ADA immunogenicity:</strong> {detail.translationalReadiness.crimNote}</li>
+                        <li><strong>Isoform / splicing risk:</strong> {detail.translationalReadiness.isoformNote}</li>
+                        <li><strong>Target-engagement biomarker:</strong> {detail.translationalReadiness.biomarkerNote}</li>
+                        <li><strong>Preclinical model &amp; conservation:</strong> {detail.translationalReadiness.preclinicalModelNote}</li>
+                        <li><strong>5-registry stealth &amp; IP check:</strong> {detail.translationalReadiness.stealthCompetitionNote}</li>
+                    </ul>
                 </section>
             )}
             {detail.enriched && (
@@ -123,17 +151,30 @@ function StratumDetail({ detail, classMap }) {
                         {detail.enriched.orphadata?.prevalenceClass ? ` · Point prevalence: ${detail.enriched.orphadata.prevalenceClass}` : ''}
                     </p>
                     <p>
-                        <strong>Human structural &amp; cellular metrics:</strong>{' '}
-                        AlphaMissense mean={detail.enriched.alphaMissenseMean ?? '—'} · Sanger CRISPR dep={detail.enriched.crisprEssentialFrac != null ? pct(detail.enriched.crisprEssentialFrac) : '—'}
-                        {' · '}ComplexPortal complexes={num(detail.enriched.cpComplexCount)} (max copy={num(detail.enriched.cpMaxSubunitCopy)})
+                        <strong>Human structural, constraint &amp; cellular metrics:</strong>{' '}
+                        GeneBayes s_het={detail.enriched.shetPostMean ?? '—'}
+                        {' · '}gnomAD RMC min O/E={detail.enriched.rmcMinOe ?? '—'}
+                        {' · '}CCRs max={detail.enriched.ccrMaxPct ?? '—'}
+                        {' · '}AlphaMissense={detail.enriched.alphaMissenseMean ?? '—'}
+                        {' · '}Sanger CRISPR={detail.enriched.crisprEssentialFrac != null ? pct(detail.enriched.crisprEssentialFrac) : '—'}
+                        {' · '}ComplexPortal={num(detail.enriched.cpComplexCount)} (copy={num(detail.enriched.cpMaxSubunitCopy)})
                         {' · '}PDB={num(detail.enriched.nPdbStructures)} · N-glyco={num(detail.enriched.nGlycosylation)} · MaveDB DMS={num(detail.enriched.mavedbDmsCount)}
                     </p>
                     <p>
-                        <strong>GTEx v8 &amp; HPA secretome:</strong>{' '}
+                        <strong>GTEx v10, HPA 155-cell scRNA &amp; CSF/Olink assays:</strong>{' '}
                         Brain/Heart/Liver TPM={detail.enriched.gtexBrainMaxTpm ?? '—'}/{detail.enriched.gtexHeartMaxTpm ?? '—'}/{detail.enriched.gtexLiverTpm ?? '—'}
+                        {detail.enriched.scPrimaryBrainCell ? ` · HPA scRNA peak=${detail.enriched.scPrimaryBrainCell} (${detail.enriched.scPrimaryBrainNcpm ?? '—'} nCPM; Microglia=${detail.enriched.scMicroglia ?? 0}, Oligo=${detail.enriched.scOligodendrocyte ?? 0})` : ''}
+                        {detail.enriched.csfProteomeVerified ? ' · Human CSF QC-verified' : ''}
+                        {detail.enriched.olinkAssayAvailable ? ` · Olink ${detail.enriched.olinkId} (${detail.enriched.olinkPctBelowLod}%<LOD)` : ''}
                         {detail.enriched.hpaPlasmaVerified
-                            ? ` · HPA MS/IM plasma verified (${detail.enriched.hpaBloodMsPgL ? `${num(detail.enriched.hpaBloodMsPgL)} pg/L MS` : 'IM'})`
+                            ? ` · HPA MS/IM plasma (${detail.enriched.hpaBloodMsPgL ? `${num(detail.enriched.hpaBloodMsPgL)} pg/L` : 'IM'})`
                             : ''}
+                    </p>
+                    <p>
+                        <strong>GENCODE v47 isoforms &amp; Stoke TANGO poison exons:</strong>{' '}
+                        {num(detail.enriched.gencodeCodingIsoforms)} coding / {num(detail.enriched.gencodeNmdTranscripts)} NMD / {num(detail.enriched.gencodeRetainedIntrons)} RI
+                        {' · '}TANGO NMD events={num(detail.enriched.tangoNmdEvents)}{detail.enriched.tangoChxValidated ? ' (CHX-validated)' : ''}
+                        {detail.enriched.mouseProteinIdentityPct != null ? ` · Mouse protein identity=${detail.enriched.mouseProteinIdentityPct}%` : ''}
                     </p>
                 </section>
             )}
@@ -202,6 +243,7 @@ function StratumDetail({ detail, classMap }) {
                         {detail.pathwayNeighbors.map((n) => (
                             <li key={n.gene}>
                                 <strong>{n.gene}</strong> ({(n.drugTypes || []).join(', ')}) — {(n.pathways || []).join('; ')}
+                                {n.directionCaution ? ` · Caution: ${n.directionCaution}` : ''}
                             </li>
                         ))}
                     </ul>
@@ -235,6 +277,9 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
     const mouseNeuroPhenocopyOnly = params.get('mpneuro') === '1';
     const excludeWtOverexpTox = params.get('notgtox') === '1';
     const plasmaVerifiedOnly = params.get('plasma') === '1';
+    const csfOrOlinkOnly = params.get('csfolink') === '1';
+    const tangoPoisonExonOnly = params.get('tango') === '1';
+    const clearFdaOddOnly = params.get('nofda') === '1';
     const dmsAssayOnly = params.get('dms') === '1';
     const paralogOnly = params.get('paralog') === '1';
 
@@ -246,9 +291,9 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
         () => filterBiologicsRows(rows, {
             q, modality, gate, delivery, route, competitionTier, onsetWindow,
             unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox,
-            plasmaVerifiedOnly, dmsAssayOnly, paralogOnly,
+            plasmaVerifiedOnly, csfOrOlinkOnly, tangoPoisonExonOnly, clearFdaOddOnly, dmsAssayOnly, paralogOnly,
         }),
-        [rows, q, modality, gate, delivery, route, competitionTier, onsetWindow, unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, plasmaVerifiedOnly, dmsAssayOnly, paralogOnly]
+        [rows, q, modality, gate, delivery, route, competitionTier, onsetWindow, unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, plasmaVerifiedOnly, csfOrOlinkOnly, tangoPoisonExonOnly, clearFdaOddOnly, dmsAssayOnly, paralogOnly]
     );
     const modalitySummary = useMemo(
         () => summarizeByModality(filtered, manifest.biologicClasses || []),
@@ -360,6 +405,18 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                         <label>
                             <input type="checkbox" checked={plasmaVerifiedOnly} onChange={(e) => update({ plasma: e.target.checked ? '1' : '' })} />
                             {' '}HPA plasma-verified protein
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={csfOrOlinkOnly} onChange={(e) => update({ csfolink: e.target.checked ? '1' : '' })} />
+                            {' '}CSF / UKB-PPP Olink 3072 assay ready
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={tangoPoisonExonOnly} onChange={(e) => update({ tango: e.target.checked ? '1' : '' })} />
+                            {' '}Stoke TANGO poison-exon NMD substrate
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={clearFdaOddOnly} onChange={(e) => update({ nofda: e.target.checked ? '1' : '' })} />
+                            {' '}Clear of active FDA Orphan Drug Designation
                         </label>
                         <label>
                             <input type="checkbox" checked={dmsAssayOnly} onChange={(e) => update({ dms: e.target.checked ? '1' : '' })} />
@@ -494,8 +551,10 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                             <ul>
                                 <li>Orphadata clinical onset window / prevalence: {num(validation.enrichedAtlasesSummary.strataCoverage?.orphadataOnset)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.orphadataPrevalence)} strata</li>
                                 <li>Sanger CRISPR essentiality / DeepMind AlphaMissense / ComplexPortal: {num(validation.enrichedAtlasesSummary.strataCoverage?.sangerCrispr)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.alphaMissense)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.complexPortal)} strata</li>
-                                <li>GTEx v8 bulk tissues / HPA plasma-verified secretome: {num(validation.enrichedAtlasesSummary.strataCoverage?.gtexV8)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.hpaPlasmaVerified)} strata</li>
-                                <li>IMPC unbiased mouse GP / AGR Rat-Fly-Worm-Yeast / MaveDB DMS / Reactome drugged bypass: {num(validation.enrichedAtlasesSummary.strataCoverage?.impcUnbiasedGP)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.agrRatFlyWormYeast)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.mavedbDms)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.reactomeDruggedBypass)} strata</li>
+                                <li>GTEx v10 bulk tissues / HPA 155-cell scRNA / HPA plasma-verified: {num(validation.enrichedAtlasesSummary.strataCoverage?.gtexV10 || validation.enrichedAtlasesSummary.strataCoverage?.gtexV8)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.hpaSingleCellTropism)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.hpaPlasmaVerified)} strata</li>
+                                <li>GeneBayes s_het / gnomAD RMC breakpoints / CCRs v2: {num(validation.enrichedAtlasesSummary.strataCoverage?.geneBayesShet)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.regionalMissenseConstraint)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.ccrsV2)} strata</li>
+                                <li>GENCODE v47 isoforms / Stoke TANGO poison exons / UKB-PPP Olink 3072 / Yang CSF proteome: {num(validation.enrichedAtlasesSummary.strataCoverage?.gencodeV47Isoforms)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.tangoPoisonExons)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.ukbPppOlink3072)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.yangCsfProteome)} strata</li>
+                                <li>IMPC unbiased mouse GP / AGR Rat-Fly-Worm-Yeast / MaveDB DMS / Reactome drugged bypass / Active FDA ODD: {num(validation.enrichedAtlasesSummary.strataCoverage?.impcUnbiasedGP)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.agrRatFlyWormYeast)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.mavedbDms)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.reactomeDruggedBypass)} / {num(validation.enrichedAtlasesSummary.strataCoverage?.fdaActiveExactOdd)} strata</li>
                             </ul>
                         </>
                     )}

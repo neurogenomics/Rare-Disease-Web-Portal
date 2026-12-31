@@ -28,6 +28,8 @@ FEATURE_KEYS = (
     "b6_ko_hom_lethal", "b6_ko_log_het", "b6_ko_het_hom_ratio", "b6_ko_healthy_het_sick_hom",
     # Block 7: Zero-leakage human structural pathogenicity & cellular essentiality (DeepMind AlphaMissense + Sanger CRISPR + gnomAD mis_pphen)
     "b7_crispr_ess", "b7_alphamissense", "b7_mis_pphen_oe",
+    # Block 8: Sub-gene regional missense constraint (gnomAD v2.1.1 + ExAC RMC; captures localized GoF/DN domains)
+    "b8_rmc_min_oe", "b8_rmc_log_chisq",
 )
 
 
@@ -67,7 +69,7 @@ def build_feature_vector(
     mpo: dict | None = None,
     enriched: dict | None = None,
 ) -> list[float]:
-    """Construct the 67-feature zero-leakage M2 vector (60 human/UniProt + 4 unbiased mouse Null/KO + 3 Sanger CRISPR / AlphaMissense / mis_pphen)."""
+    """Construct the 69-feature zero-leakage M2 vector (60 human/UniProt + 4 unbiased mouse Null/KO + 3 CRISPR/AlphaMissense/mis_pphen + 2 sub-gene RMC)."""
     mis_z, lof_z = _flt(gn, "mis_z"), _flt(gn, "lof_z")
     asym = (mis_z - lof_z) if (not math.isnan(mis_z) and not math.isnan(lof_z)) else float("nan")
     phap, ptrip = _flt(co, "pHaplo"), _flt(co, "pTriplo")
@@ -146,6 +148,8 @@ def build_feature_vector(
         b7_crispr_ess=_flt(enr, "crisprEssentialFrac"),
         b7_alphamissense=_flt(enr, "alphaMissenseMean"),
         b7_mis_pphen_oe=_flt(gn, "mis_pphen_oe"),
+        b8_rmc_min_oe=_flt(enr, "rmcMinOe"),
+        b8_rmc_log_chisq=math.log1p(enr["rmcMaxChisq"]) if enr.get("rmcMaxChisq") is not None else 0.0,
     )
     return [vals[k] for k in FEATURE_KEYS]
 

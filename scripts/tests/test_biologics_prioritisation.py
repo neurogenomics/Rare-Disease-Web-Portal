@@ -26,6 +26,11 @@ from scripts.biologics.modality_router import (
     evaluate_safety_gates,
     route_biologic_modalities,
 )
+from scripts.biologics.wave2_atlases import (
+    build_fda_orphan_index,
+    compute_translational_readiness,
+    match_stratum_fda_orphan,
+)
 from scripts.mechanism_classes import is_structural_duplication_entity
 from scripts.myeloid_contrasts import resolve_hpa_symbols
 from scripts.opportunities import CORE, expand_hpo_terms, screen
@@ -235,15 +240,17 @@ class BiologicsEngineTests(unittest.TestCase):
             "CSF1R", "MONDO:0009042", "monoallelic_autosomal",
             {}, {}, {"mis_pphen_oe": 0.42}, {}, {}, {}, {}, {},
             {"hasMouseKoData": True, "koHomLethal": True, "koHomPhenoCount": 56, "koHetPhenoCount": 18},
-            {"crisprEssentialFrac": 0.05, "alphaMissenseMean": 0.62},
+            {"crisprEssentialFrac": 0.05, "alphaMissenseMean": 0.62, "rmcMinOe": 0.31, "rmcMaxChisq": 42.0},
         )
         self.assertEqual(len(vec), len(FEATURE_KEYS))
-        self.assertEqual(vec[-7], 1.0)
-        self.assertGreater(vec[-6], 2.5)
-        self.assertEqual(vec[-4], 0.0)
-        self.assertEqual(vec[-3], 0.05)
-        self.assertEqual(vec[-2], 0.62)
-        self.assertEqual(vec[-1], 0.42)
+        self.assertEqual(vec[-9], 1.0)
+        self.assertGreater(vec[-8], 2.5)
+        self.assertEqual(vec[-6], 0.0)
+        self.assertEqual(vec[-5], 0.05)
+        self.assertEqual(vec[-4], 0.62)
+        self.assertEqual(vec[-3], 0.42)
+        self.assertEqual(vec[-2], 0.31)
+        self.assertGreater(vec[-1], 3.5)
 
         claims = build_six_claims(
             conflict=False, multi_family=False,
@@ -299,6 +306,78 @@ class BiologicsEngineTests(unittest.TestCase):
             self.assertEqual(st["GENE_A"]["cpMaxSubunitCopy"], 4)
             self.assertEqual(st["GENE_A"]["cpMaxComplexSize"], 6)
             self.assertEqual(st["GENE_B"]["cpHomomerComplexCount"], 1)
+
+    def test_wave2_tm_lysosomal_split_sc_tropism_fda_odd_and_translational_readiness(self):
+        # 1. Transmembrane lysosomal protein (SCARB2, 2 TM) MUST be blocked from soluble cross-correctable ERT!
+        self.assertEqual(
+            classify_delivery_tier({"is_lysosomal": 1, "n_tm": 2}, {"primaryOrg": "Other_Somatic"}),
+            "T1b_Lysosomal_Membrane_CellAutonomous",
+        )
+        self.assertEqual(
+            classify_delivery_tier({"is_lysosomal": 1, "n_tm": 0}, {"primaryOrg": "Other_Somatic"}),
+            "T1b_Lysosomal_CrossCorrectable",
+        )
+        tm_gates = evaluate_safety_gates(
+            "SCARB2", has_lof=True, has_gof=False, has_dn=False, has_ts=False,
+            is_mono=False, is_biallelic_or_hemi=True, is_duplication_entity=False, is_repeat_gene=False,
+            p_dn=0.02, gn={"loeuf": 0.68}, co={"pHaplo": 0.38, "pTriplo": 0.54}, gd={"hi": 0, "ts": 0}, reg_ts3={},
+        )
+        tm_mods, tm_notes = route_biologic_modalities(
+            has_lof=True, has_gof=False, has_dn=False, has_ts=False, is_mono=False, is_bi_or_xl=True,
+            cds_bp=1437, gates=tm_gates, up={"is_lysosomal": 1, "n_tm": 2, "is_enzyme": 0, "has_signal": 0},
+            cv={"n_nonsense": 4, "n_splice": 4}, rna={}, topo={}, paralogs=[],
+        )
+        self.assertNotIn("lysosomal_ert_bbb_shuttle", tm_mods)
+        self.assertTrue(any("transmembrane lysosomal" in n.lower() for n in tm_notes))
+
+        # 2. HPA single-cell tropism promotes microglia-dominant (TYROBP) -> T2b and oligo-dominant (FA2H) -> T4a
+        self.assertEqual(
+            classify_delivery_tier({}, {"primaryOrg": "Other_Somatic"}, {"scMicrogliaDominant": True}),
+            "T2b_Intracellular_Hematopoietic_Microglia",
+        )
+        self.assertEqual(
+            classify_delivery_tier({}, {"primaryOrg": "Other_Somatic"}, {"scOligoDominant": True}),
+            "T4a_Intracellular_CNS_HighBarrier",
+        )
+
+        # 3. FDA Orphan Drug Designation separates exact vs oncology-adjacent indications
+        fda_rows = [
+            dict(
+                genericName="AAV9-HGSNAT", tradeName="", date="01/16/2019",
+                indication="Treatment of Sanfilippo Syndrome IIIC", status="Designated",
+                approved=False, withdrawn=False, sponsor="Abeona",
+                _norm_prod="aav9 hgsnat", _norm_ind="treatment of sanfilippo syndrome 3c",
+            ),
+            dict(
+                genericName="saposin C nanovesicle", tradeName="", date="04/28/2020",
+                indication="Treatment of malignant glioma", status="Designated",
+                approved=False, withdrawn=False, sponsor="Bexion",
+                _norm_prod="saposin c nanovesicle", _norm_ind="treatment of malignant glioma",
+            ),
+        ]
+        fda_idx = build_fda_orphan_index(fda_rows)
+        hgs_match = match_stratum_fda_orphan("HGSNAT", "mucopolysaccharidosis type 3C", [], {}, fda_idx)
+        self.assertEqual(hgs_match["activeExactCount"], 1)
+        psap_match = match_stratum_fda_orphan("PSAP", "combined PSAP deficiency", [], {}, fda_idx, {"PSAP": {"name": "prosaposin"}})
+        self.assertEqual(psap_match["activeExactCount"], 0)
+
+        # 4. Non-collapsed Go-to-GMP translational readiness audit
+        tr = compute_translational_readiness(
+            gene="CTSF", is_bi_or_xl=True, delivery_tier="T1b_Lysosomal_CrossCorrectable",
+            up={"n_tm": 0}, allelic={"nNonsense": 10, "nFrameshift": 3, "nSplice": 3, "nMissense": 3},
+            eligible_modalities=["lysosomal_ert_bbb_shuttle"], sc={"scPrimaryBrainCell": "oligodendrocytes"},
+            genc={"gencodeCodingIsoforms": 12, "hasManePlusClinical": False},
+            tango={"tangoNmdEvents": 0, "tangoChxValidated": False},
+            bio={"csfProteomeVerified": True, "olinkAssayAvailable": True, "olinkId": "OID21500", "olinkPctBelowLod": 0.0, "olinkCvPct": 4.8},
+            enr={"hpaPlasmaVerified": True}, cs={"koAllPhenoCount": 13},
+            comp={"strictWhiteSpace": True, "tier": "unverified_white_space"},
+            fda_odd={"activeExactCount": 0, "topExact": []}, patents={"patentHits": 0},
+            mouse_id={"mouseProteinIdentityPct": 82.4},
+        )
+        self.assertEqual(tr["crimStatus"], "high_crim_neg_ada_risk")
+        self.assertEqual(tr["biomarkerStatus"], "csf_and_plasma_assay_ready")
+        self.assertEqual(tr["isoformStatus"], "verify_brain_dominant_isoform")
+        self.assertEqual(tr["stealthCompetitionStatus"], "clear_across_5_registries")
 
 
 if __name__ == "__main__":

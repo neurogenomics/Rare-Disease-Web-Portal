@@ -190,7 +190,7 @@ def load_uniprot_structural_ext(path: Path) -> dict[str, dict]:
 
 
 def load_gtex_v8_tissue_tpm(path: Path) -> dict[str, dict]:
-    """Load GTEx v8 54-tissue median TPM for bulk human Brain/Liver/Heart/Blood/Muscle/Nerve validation."""
+    """Load GTEx v8 or v10 bulk tissue median TPM for human Brain/Liver/Heart/Blood/Muscle/Nerve validation."""
     if not path.exists():
         return {}
     out: dict[str, dict] = {}
@@ -199,12 +199,12 @@ def load_gtex_v8_tissue_tpm(path: Path) -> dict[str, dict]:
         next(fh, None)  # dimensions
         hdr = next(fh, "").rstrip("\n").split("\t")
         tissues = hdr[2:]
-        brain_idx = [i for i, t in enumerate(tissues) if t.startswith("Brain - ")]
-        heart_idx = [i for i, t in enumerate(tissues) if t.startswith("Heart - ")]
+        brain_idx = [i for i, t in enumerate(tissues) if t.startswith(("Brain - ", "Brain_"))]
+        heart_idx = [i for i, t in enumerate(tissues) if t.startswith(("Heart - ", "Heart_"))]
         liver_idx = [i for i, t in enumerate(tissues) if t == "Liver"]
-        blood_idx = [i for i, t in enumerate(tissues) if t == "Whole Blood"]
-        muscle_idx = [i for i, t in enumerate(tissues) if t == "Muscle - Skeletal"]
-        nerve_idx = [i for i, t in enumerate(tissues) if t == "Nerve - Tibial"]
+        blood_idx = [i for i, t in enumerate(tissues) if t in ("Whole Blood", "Whole_Blood")]
+        muscle_idx = [i for i, t in enumerate(tissues) if t in ("Muscle - Skeletal", "Muscle_Skeletal")]
+        nerve_idx = [i for i, t in enumerate(tissues) if t in ("Nerve - Tibial", "Nerve_Tibial")]
 
         for line in fh:
             parts = line.rstrip("\n").split("\t")
