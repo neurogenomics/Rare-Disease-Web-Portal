@@ -71,81 +71,108 @@ BURDEN_ARCHETYPES: dict[str, dict] = {
 
 # Curated, citation-anchored catalog of high-burden common chronic diseases (GBD 2021 / WHO / AHA /
 # IDF / Alzheimer's Assoc) keyed by Open Targets disease ID (MONDO:/EFO:).
-# Used strictly to separate high-value chronic common-disease expansion markets from minor/acute/artifact
-# GWAS traits (e.g., dental, obstetric, frozen shoulder, COVID-19).
+# Every entry carries an explicit Payer & Therapeutic-Index Tier (Law 9):
+#   - P1_Specialty_HighPrice_Biologic ($30k-$150k+/yr precedent: AD, PD, ALS, MS, IBD, SLE, IPF, wtATTR, HCM, etc.)
+#   - P2_Mass_Biologic_CVOT ($3k-$12k/yr precedent: CAD/MI, Dyslipidemia, HF, AFib, VTE, T2D, MASLD, COPD, Asthma, Psoriasis, RA, AMD)
+#   - P3_Genericized_PrimaryCare_Wall (<$1k/yr generic SoC: Hypertension, Depression, Migraine, Gout, Osteoporosis, OA, Hypothyroidism)
 COMMON_DISEASE_CATALOG: dict[str, dict] = {
     # Nervous system & Neurodegeneration
-    "MONDO:0004975": dict(name="Alzheimer disease", organ="neuro_psych", devMktPatientsM=15.0, annualBurdenTier="mega_neuro", highUnmet=True),
-    "EFO:1001870": dict(name="Late-onset Alzheimer disease", organ="neuro_psych", devMktPatientsM=14.0, annualBurdenTier="mega_neuro", highUnmet=True),
-    "MONDO:0001627": dict(name="Dementia", organ="neuro_psych", devMktPatientsM=18.0, annualBurdenTier="mega_neuro", highUnmet=True),
-    "MONDO:0005559": dict(name="Neurodegenerative disease", organ="neuro_psych", devMktPatientsM=20.0, annualBurdenTier="mega_neuro", highUnmet=True),
-    "MONDO:0005544": dict(name="Hippocampal sclerosis of aging (LATE-NC)", organ="neuro_psych", devMktPatientsM=4.0, annualBurdenTier="major_neuro", highUnmet=True),
-    "MONDO:0005180": dict(name="Parkinson disease", organ="neuro_psych", devMktPatientsM=2.8, annualBurdenTier="mega_neuro", highUnmet=True),
-    "MONDO:0007488": dict(name="Lewy body dementia", organ="neuro_psych", devMktPatientsM=2.0, annualBurdenTier="major_neuro", highUnmet=True),
-    "MONDO:0005937": dict(name="REM sleep behavior disorder (prodromal synucleinopathy)", organ="neuro_psych", devMktPatientsM=1.5, annualBurdenTier="major_neuro", highUnmet=True),
-    "MONDO:0004976": dict(name="Amyotrophic lateral sclerosis (ALS)", organ="neuro_psych", devMktPatientsM=0.06, annualBurdenTier="orphan_high_burden", highUnmet=True),
-    "MONDO:0019037": dict(name="Progressive supranuclear palsy (PSP)", organ="neuro_psych", devMktPatientsM=0.06, annualBurdenTier="orphan_high_burden", highUnmet=True),
-    "MONDO:0005301": dict(name="Multiple sclerosis", organ="neuro_psych", devMktPatientsM=1.5, annualBurdenTier="major_neuro", highUnmet=True),
-    "MONDO:0005027": dict(name="Epilepsy", organ="neuro_psych", devMktPatientsM=6.0, annualBurdenTier="major_neuro", highUnmet=True),
-    "MONDO:0020476": dict(name="Mesial temporal lobe epilepsy with hippocampal sclerosis", organ="neuro_psych", devMktPatientsM=0.8, annualBurdenTier="major_neuro", highUnmet=True),
-    "MONDO:0005384": dict(name="Focal epilepsy", organ="neuro_psych", devMktPatientsM=3.5, annualBurdenTier="major_neuro", highUnmet=True),
-    "MONDO:0005098": dict(name="Stroke / cerebrovascular disease", organ="neuro_psych", devMktPatientsM=18.0, annualBurdenTier="mega_cardio_neuro", highUnmet=True),
-    "MONDO:0005244": dict(name="Peripheral neuropathy", organ="neuro_psych", devMktPatientsM=15.0, annualBurdenTier="major_neuro", highUnmet=True),
-    "MONDO:0003620": dict(name="Peripheral nervous system disorder", organ="neuro_psych", devMktPatientsM=15.0, annualBurdenTier="major_neuro", highUnmet=True),
-    "MONDO:0005090": dict(name="Schizophrenia", organ="neuro_psych", devMktPatientsM=4.5, annualBurdenTier="major_psych", highUnmet=True),
-    "MONDO:0004985": dict(name="Bipolar disorder", organ="neuro_psych", devMktPatientsM=9.0, annualBurdenTier="major_psych", highUnmet=True),
-    "MONDO:0002009": dict(name="Major depressive disorder", organ="neuro_psych", devMktPatientsM=45.0, annualBurdenTier="mega_psych", highUnmet=False),
-    "MONDO:0005277": dict(name="Migraine disorder", organ="neuro_psych", devMktPatientsM=100.0, annualBurdenTier="major_neuro", highUnmet=False),
-    "MONDO:0005258": dict(name="Autism spectrum disorder", organ="neuro_psych", devMktPatientsM=8.0, annualBurdenTier="major_neuro", highUnmet=True),
+    "MONDO:0004975": dict(name="Alzheimer disease", organ="neuro_psych", devMktPatientsM=15.0, annualBurdenTier="mega_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "EFO:1001870": dict(name="Late-onset Alzheimer disease", organ="neuro_psych", devMktPatientsM=14.0, annualBurdenTier="mega_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0001627": dict(name="Dementia", organ="neuro_psych", devMktPatientsM=18.0, annualBurdenTier="mega_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005559": dict(name="Neurodegenerative disease", organ="neuro_psych", devMktPatientsM=20.0, annualBurdenTier="mega_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005544": dict(name="Hippocampal sclerosis of aging (LATE-NC)", organ="neuro_psych", devMktPatientsM=4.0, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005180": dict(name="Parkinson disease", organ="neuro_psych", devMktPatientsM=2.8, annualBurdenTier="mega_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0007488": dict(name="Lewy body dementia", organ="neuro_psych", devMktPatientsM=2.0, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005937": dict(name="REM sleep behavior disorder (prodromal synucleinopathy)", organ="neuro_psych", devMktPatientsM=1.5, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0004976": dict(name="Amyotrophic lateral sclerosis (ALS)", organ="neuro_psych", devMktPatientsM=0.06, annualBurdenTier="orphan_high_burden", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0019037": dict(name="Progressive supranuclear palsy (PSP)", organ="neuro_psych", devMktPatientsM=0.06, annualBurdenTier="orphan_high_burden", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005301": dict(name="Multiple sclerosis", organ="neuro_psych", devMktPatientsM=1.5, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005027": dict(name="Epilepsy", organ="neuro_psych", devMktPatientsM=6.0, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0020476": dict(name="Mesial temporal lobe epilepsy with hippocampal sclerosis", organ="neuro_psych", devMktPatientsM=0.8, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005384": dict(name="Focal epilepsy", organ="neuro_psych", devMktPatientsM=3.5, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005098": dict(name="Stroke / cerebrovascular disease", organ="neuro_psych", devMktPatientsM=18.0, annualBurdenTier="mega_cardio_neuro", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:1060198": dict(name="Ischemic stroke", organ="neuro_psych", devMktPatientsM=15.0, annualBurdenTier="mega_cardio_neuro", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "EFO:1001976": dict(name="Cardioembolic stroke", organ="cardio_metabolic", devMktPatientsM=4.5, annualBurdenTier="mega_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005244": dict(name="Peripheral neuropathy", organ="neuro_psych", devMktPatientsM=15.0, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0003620": dict(name="Peripheral nervous system disorder", organ="neuro_psych", devMktPatientsM=15.0, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005090": dict(name="Schizophrenia", organ="neuro_psych", devMktPatientsM=4.5, annualBurdenTier="major_psych", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0004985": dict(name="Bipolar disorder", organ="neuro_psych", devMktPatientsM=9.0, annualBurdenTier="major_psych", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0002009": dict(name="Major depressive disorder", organ="neuro_psych", devMktPatientsM=45.0, annualBurdenTier="mega_psych", highUnmet=False, payerTier="P3_Genericized_PrimaryCare_Wall"),
+    "MONDO:0005277": dict(name="Migraine disorder", organ="neuro_psych", devMktPatientsM=100.0, annualBurdenTier="major_neuro", highUnmet=False, payerTier="P3_Genericized_PrimaryCare_Wall"),
+    "MONDO:0005258": dict(name="Autism spectrum disorder", organ="neuro_psych", devMktPatientsM=8.0, annualBurdenTier="major_neuro", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
     # Cardiovascular & Cardiometabolic
-    "MONDO:0005010": dict(name="Coronary artery disease", organ="cardio_metabolic", devMktPatientsM=35.0, annualBurdenTier="mega_cardio", highUnmet=True),
-    "MONDO:0021661": dict(name="Coronary atherosclerosis", organ="cardio_metabolic", devMktPatientsM=35.0, annualBurdenTier="mega_cardio", highUnmet=True),
-    "MONDO:0005311": dict(name="Atherosclerosis", organ="cardio_metabolic", devMktPatientsM=45.0, annualBurdenTier="mega_cardio", highUnmet=True),
-    "MONDO:0005068": dict(name="Myocardial infarction", organ="cardio_metabolic", devMktPatientsM=20.0, annualBurdenTier="mega_cardio", highUnmet=True),
-    "MONDO:0005252": dict(name="Heart failure", organ="cardio_metabolic", devMktPatientsM=15.0, annualBurdenTier="mega_cardio", highUnmet=True),
-    "MONDO:0004994": dict(name="Cardiomyopathy", organ="cardio_metabolic", devMktPatientsM=3.0, annualBurdenTier="major_cardio", highUnmet=True),
-    "MONDO:0004981": dict(name="Atrial fibrillation", organ="cardio_metabolic", devMktPatientsM=18.0, annualBurdenTier="mega_cardio", highUnmet=True),
-    "MONDO:0042981": dict(name="Aortic valve stenosis", organ="cardio_metabolic", devMktPatientsM=4.5, annualBurdenTier="major_cardio", highUnmet=True),
-    "MONDO:0005044": dict(name="Hypertensive disorder", organ="cardio_metabolic", devMktPatientsM=240.0, annualBurdenTier="mega_cardio", highUnmet=False),
-    "MONDO:0001134": dict(name="Essential hypertension", organ="cardio_metabolic", devMktPatientsM=220.0, annualBurdenTier="mega_cardio", highUnmet=False),
-    "MONDO:0021187": dict(name="Hyperlipidemia / dyslipidemia", organ="cardio_metabolic", devMktPatientsM=120.0, annualBurdenTier="mega_cardio", highUnmet=False),
-    "MONDO:0002525": dict(name="Dyslipidemia / lipid metabolism disorder", organ="cardio_metabolic", devMktPatientsM=120.0, annualBurdenTier="mega_cardio", highUnmet=True),
-    "MONDO:0005347": dict(name="Hypertriglyceridemia", organ="cardio_metabolic", devMktPatientsM=55.0, annualBurdenTier="mega_cardio", highUnmet=True),
-    "MONDO:0019065": dict(name="Amyloidosis (incl. wild-type ATTR cardiomyopathy)", organ="cardio_metabolic", devMktPatientsM=0.5, annualBurdenTier="major_cardio", highUnmet=True),
-    "MONDO:0005148": dict(name="Type 2 diabetes mellitus", organ="cardio_metabolic", devMktPatientsM=75.0, annualBurdenTier="mega_metabolic", highUnmet=False),
-    "MONDO:0005015": dict(name="Diabetes mellitus", organ="cardio_metabolic", devMktPatientsM=80.0, annualBurdenTier="mega_metabolic", highUnmet=False),
-    "MONDO:0011122": dict(name="Obesity", organ="cardio_metabolic", devMktPatientsM=220.0, annualBurdenTier="mega_metabolic", highUnmet=False),
-    "EFO:0000195": dict(name="Metabolic syndrome", organ="cardio_metabolic", devMktPatientsM=150.0, annualBurdenTier="mega_metabolic", highUnmet=False),
-    "MONDO:0005393": dict(name="Gout", organ="cardio_metabolic", devMktPatientsM=20.0, annualBurdenTier="major_metabolic", highUnmet=False),
+    "MONDO:0005010": dict(name="Coronary artery disease", organ="cardio_metabolic", devMktPatientsM=35.0, annualBurdenTier="mega_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0021661": dict(name="Coronary atherosclerosis", organ="cardio_metabolic", devMktPatientsM=35.0, annualBurdenTier="mega_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005311": dict(name="Atherosclerosis", organ="cardio_metabolic", devMktPatientsM=45.0, annualBurdenTier="mega_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005068": dict(name="Myocardial infarction", organ="cardio_metabolic", devMktPatientsM=20.0, annualBurdenTier="mega_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005399": dict(name="Venous thromboembolism (VTE)", organ="cardio_metabolic", devMktPatientsM=4.0, annualBurdenTier="major_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005252": dict(name="Heart failure", organ="cardio_metabolic", devMktPatientsM=15.0, annualBurdenTier="mega_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0004994": dict(name="Cardiomyopathy", organ="cardio_metabolic", devMktPatientsM=3.0, annualBurdenTier="major_cardio", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005045": dict(name="Hypertrophic cardiomyopathy", organ="cardio_metabolic", devMktPatientsM=1.8, annualBurdenTier="major_cardio", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0004981": dict(name="Atrial fibrillation", organ="cardio_metabolic", devMktPatientsM=18.0, annualBurdenTier="mega_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0042981": dict(name="Aortic valve stenosis", organ="cardio_metabolic", devMktPatientsM=4.5, annualBurdenTier="major_cardio", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005044": dict(name="Hypertensive disorder", organ="cardio_metabolic", devMktPatientsM=240.0, annualBurdenTier="mega_cardio", highUnmet=False, payerTier="P3_Genericized_PrimaryCare_Wall"),
+    "MONDO:0001134": dict(name="Essential hypertension", organ="cardio_metabolic", devMktPatientsM=220.0, annualBurdenTier="mega_cardio", highUnmet=False, payerTier="P3_Genericized_PrimaryCare_Wall"),
+    "MONDO:0021187": dict(name="Hyperlipidemia / dyslipidemia", organ="cardio_metabolic", devMktPatientsM=120.0, annualBurdenTier="mega_cardio", highUnmet=False, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0002525": dict(name="Dyslipidemia / lipid metabolism disorder", organ="cardio_metabolic", devMktPatientsM=120.0, annualBurdenTier="mega_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005347": dict(name="Hypertriglyceridemia", organ="cardio_metabolic", devMktPatientsM=55.0, annualBurdenTier="mega_cardio", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0019065": dict(name="Amyloidosis (incl. wild-type ATTR cardiomyopathy)", organ="cardio_metabolic", devMktPatientsM=0.5, annualBurdenTier="major_cardio", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005148": dict(name="Type 2 diabetes mellitus", organ="cardio_metabolic", devMktPatientsM=75.0, annualBurdenTier="mega_metabolic", highUnmet=False, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005015": dict(name="Diabetes mellitus", organ="cardio_metabolic", devMktPatientsM=80.0, annualBurdenTier="mega_metabolic", highUnmet=False, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0011122": dict(name="Obesity", organ="cardio_metabolic", devMktPatientsM=220.0, annualBurdenTier="mega_metabolic", highUnmet=False, payerTier="P2_Mass_Biologic_CVOT"),
+    "EFO:0000195": dict(name="Metabolic syndrome", organ="cardio_metabolic", devMktPatientsM=150.0, annualBurdenTier="mega_metabolic", highUnmet=False, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005393": dict(name="Gout", organ="cardio_metabolic", devMktPatientsM=20.0, annualBurdenTier="major_metabolic", highUnmet=False, payerTier="P3_Genericized_PrimaryCare_Wall"),
+    "MONDO:0001741": dict(name="Hyperparathyroidism", organ="cardio_metabolic", devMktPatientsM=1.2, annualBurdenTier="major_metabolic", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005420": dict(name="Hypothyroidism", organ="cardio_metabolic", devMktPatientsM=40.0, annualBurdenTier="major_metabolic", highUnmet=False, payerTier="P3_Genericized_PrimaryCare_Wall"),
     # Renal & Hepatobiliary
-    "MONDO:0005300": dict(name="Chronic kidney disease (CKD)", organ="renal_hepatic", devMktPatientsM=80.0, annualBurdenTier="mega_renal", highUnmet=True),
-    "EFO:0009909": dict(name="Stage 5 chronic kidney disease (ESRD)", organ="renal_hepatic", devMktPatientsM=2.2, annualBurdenTier="mega_renal", highUnmet=True),
-    "MONDO:0002462": dict(name="Glomerulonephritis", organ="renal_hepatic", devMktPatientsM=2.5, annualBurdenTier="major_renal", highUnmet=True),
-    "MONDO:0005154": dict(name="Liver disorder / MASLD-cirrhosis", organ="renal_hepatic", devMktPatientsM=90.0, annualBurdenTier="mega_hepatic", highUnmet=True),
-    "MONDO:0005388": dict(name="Primary biliary cholangitis", organ="renal_hepatic", devMktPatientsM=0.35, annualBurdenTier="major_hepatic", highUnmet=True),
+    "MONDO:0005300": dict(name="Chronic kidney disease (CKD)", organ="renal_hepatic", devMktPatientsM=80.0, annualBurdenTier="mega_renal", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "EFO:0009909": dict(name="Stage 5 chronic kidney disease (ESRD)", organ="renal_hepatic", devMktPatientsM=2.2, annualBurdenTier="mega_renal", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0002462": dict(name="Glomerulonephritis", organ="renal_hepatic", devMktPatientsM=2.5, annualBurdenTier="major_renal", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005154": dict(name="Liver disorder / MASLD-cirrhosis", organ="renal_hepatic", devMktPatientsM=90.0, annualBurdenTier="mega_hepatic", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0013209": dict(name="MASLD / metabolic steatotic liver disease", organ="renal_hepatic", devMktPatientsM=90.0, annualBurdenTier="mega_hepatic", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005388": dict(name="Primary biliary cholangitis", organ="renal_hepatic", devMktPatientsM=0.35, annualBurdenTier="major_hepatic", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0012672": dict(name="Cholelithiasis (gallstones)", organ="renal_hepatic", devMktPatientsM=60.0, annualBurdenTier="major_hepatic", highUnmet=False, payerTier="P3_Genericized_PrimaryCare_Wall"),
     # Respiratory
-    "MONDO:0005002": dict(name="Chronic obstructive pulmonary disease (COPD)", organ="respiratory", devMktPatientsM=35.0, annualBurdenTier="mega_respiratory", highUnmet=True),
-    "MONDO:0004979": dict(name="Asthma", organ="respiratory", devMktPatientsM=60.0, annualBurdenTier="mega_respiratory", highUnmet=False),
-    "MONDO:0004822": dict(name="Non-CF bronchiectasis", organ="respiratory", devMktPatientsM=1.5, annualBurdenTier="major_respiratory", highUnmet=True),
-    "MONDO:0005167": dict(name="Idiopathic pulmonary fibrosis", organ="respiratory", devMktPatientsM=0.35, annualBurdenTier="major_respiratory", highUnmet=True),
+    "MONDO:0005002": dict(name="Chronic obstructive pulmonary disease (COPD)", organ="respiratory", devMktPatientsM=35.0, annualBurdenTier="mega_respiratory", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "EFO:0009910": dict(name="Chronic lung disease", organ="respiratory", devMktPatientsM=40.0, annualBurdenTier="mega_respiratory", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0004979": dict(name="Asthma", organ="respiratory", devMktPatientsM=60.0, annualBurdenTier="mega_respiratory", highUnmet=False, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0004822": dict(name="Non-CF bronchiectasis", organ="respiratory", devMktPatientsM=1.5, annualBurdenTier="major_respiratory", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005167": dict(name="Idiopathic pulmonary fibrosis", organ="respiratory", devMktPatientsM=0.35, annualBurdenTier="major_respiratory", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
     # Immune & Inflammatory
-    "MONDO:0005265": dict(name="Inflammatory bowel disease (IBD)", organ="immune_heme", devMktPatientsM=5.0, annualBurdenTier="mega_immune", highUnmet=True),
-    "MONDO:0005011": dict(name="Crohn disease", organ="immune_heme", devMktPatientsM=2.5, annualBurdenTier="mega_immune", highUnmet=True),
-    "MONDO:0005101": dict(name="Ulcerative colitis", organ="immune_heme", devMktPatientsM=2.8, annualBurdenTier="mega_immune", highUnmet=True),
-    "MONDO:0007915": dict(name="Systemic lupus erythematosus (SLE)", organ="immune_heme", devMktPatientsM=1.0, annualBurdenTier="major_immune", highUnmet=True),
-    "MONDO:0005083": dict(name="Psoriasis", organ="immune_heme", devMktPatientsM=18.0, annualBurdenTier="mega_immune", highUnmet=False),
-    "MONDO:0008383": dict(name="Rheumatoid arthritis", organ="immune_heme", devMktPatientsM=6.0, annualBurdenTier="mega_immune", highUnmet=False),
-    "MONDO:0005306": dict(name="Ankylosing spondylitis", organ="immune_heme", devMktPatientsM=3.0, annualBurdenTier="major_immune", highUnmet=False),
-    "MONDO:0005147": dict(name="Type 1 diabetes mellitus", organ="immune_heme", devMktPatientsM=4.0, annualBurdenTier="mega_immune", highUnmet=True),
+    "MONDO:0005265": dict(name="Inflammatory bowel disease (IBD)", organ="immune_heme", devMktPatientsM=5.0, annualBurdenTier="mega_immune", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005011": dict(name="Crohn disease", organ="immune_heme", devMktPatientsM=2.5, annualBurdenTier="mega_immune", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005101": dict(name="Ulcerative colitis", organ="immune_heme", devMktPatientsM=2.8, annualBurdenTier="mega_immune", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0007915": dict(name="Systemic lupus erythematosus (SLE)", organ="immune_heme", devMktPatientsM=1.0, annualBurdenTier="major_immune", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
+    "MONDO:0005083": dict(name="Psoriasis", organ="immune_heme", devMktPatientsM=18.0, annualBurdenTier="mega_immune", highUnmet=False, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0008383": dict(name="Rheumatoid arthritis", organ="immune_heme", devMktPatientsM=6.0, annualBurdenTier="mega_immune", highUnmet=False, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005306": dict(name="Ankylosing spondylitis", organ="immune_heme", devMktPatientsM=3.0, annualBurdenTier="major_immune", highUnmet=False, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005147": dict(name="Type 1 diabetes mellitus", organ="immune_heme", devMktPatientsM=4.0, annualBurdenTier="mega_immune", highUnmet=True, payerTier="P1_Specialty_HighPrice_Biologic"),
     # Visual, Ear & Musculoskeletal
-    "MONDO:0005338": dict(name="Primary open-angle glaucoma", organ="visual_ear", devMktPatientsM=12.0, annualBurdenTier="major_visual", highUnmet=True),
-    "MONDO:0005041": dict(name="Glaucoma", organ="visual_ear", devMktPatientsM=14.0, annualBurdenTier="major_visual", highUnmet=True),
-    "EFO:0001365": dict(name="Age-related macular degeneration (AMD)", organ="visual_ear", devMktPatientsM=15.0, annualBurdenTier="mega_visual", highUnmet=True),
-    "MONDO:0005150": dict(name="Age-related macular degeneration", organ="visual_ear", devMktPatientsM=15.0, annualBurdenTier="mega_visual", highUnmet=True),
-    "MONDO:0005178": dict(name="Osteoarthritis", organ="msk", devMktPatientsM=85.0, annualBurdenTier="mega_msk", highUnmet=True),
-    "MONDO:0005416": dict(name="Knee osteoarthritis", organ="msk", devMktPatientsM=55.0, annualBurdenTier="mega_msk", highUnmet=True),
-    "MONDO:0006629": dict(name="Hip osteoarthritis", organ="msk", devMktPatientsM=25.0, annualBurdenTier="mega_msk", highUnmet=True),
-    "MONDO:0005298": dict(name="Osteoporosis", organ="msk", devMktPatientsM=45.0, annualBurdenTier="major_msk", highUnmet=False),
+    "MONDO:0005338": dict(name="Primary open-angle glaucoma", organ="visual_ear", devMktPatientsM=12.0, annualBurdenTier="major_visual", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005041": dict(name="Glaucoma", organ="visual_ear", devMktPatientsM=14.0, annualBurdenTier="major_visual", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "EFO:0001365": dict(name="Age-related macular degeneration (AMD)", organ="visual_ear", devMktPatientsM=15.0, annualBurdenTier="mega_visual", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005150": dict(name="Age-related macular degeneration", organ="visual_ear", devMktPatientsM=15.0, annualBurdenTier="mega_visual", highUnmet=True, payerTier="P2_Mass_Biologic_CVOT"),
+    "MONDO:0005178": dict(name="Osteoarthritis", organ="msk", devMktPatientsM=85.0, annualBurdenTier="mega_msk", highUnmet=True, payerTier="P3_Genericized_PrimaryCare_Wall"),
+    "MONDO:0005416": dict(name="Knee osteoarthritis", organ="msk", devMktPatientsM=55.0, annualBurdenTier="mega_msk", highUnmet=True, payerTier="P3_Genericized_PrimaryCare_Wall"),
+    "MONDO:0006629": dict(name="Hip osteoarthritis", organ="msk", devMktPatientsM=25.0, annualBurdenTier="mega_msk", highUnmet=True, payerTier="P3_Genericized_PrimaryCare_Wall"),
+    "MONDO:0005298": dict(name="Osteoporosis", organ="msk", devMktPatientsM=45.0, annualBurdenTier="major_msk", highUnmet=False, payerTier="P3_Genericized_PrimaryCare_Wall"),
+    "MONDO:0005322": dict(name="Bone fracture / skeletal fragility", organ="msk", devMktPatientsM=25.0, annualBurdenTier="major_msk", highUnmet=False, payerTier="P3_Genericized_PrimaryCare_Wall"),
+}
+
+# One-time irreversible gene therapy / editing modalities vulnerable to the Chronic-SoC Adoption Trap (Law 10: F8/F9 Roctavian/Hemgenix law)
+ONE_TIME_GT_MODALITIES: frozenset[str] = frozenset({
+    "single_aav_gene_addition",
+    "dual_aav_or_nonviral_addition",
+    "hepatic_or_secreted_depot_aav_mrna",
+    "ex_vivo_hsc_myeloid_replacement",
+    "base_or_prime_editing_hotspot",
+})
+
+# Canonical single-variant dual-organ opposite-mechanism genes (same pathogenic allele causes toxic polymer GoF
+# in one organ and systemic circulating LoF in another; complements automated multi-stratum LoF+GoF census).
+CANONICAL_DUAL_ORGAN_OPPOSITE_GENES: dict[str, str] = {
+    "SERPINA1": "Z-allele causes hepatic toxic-polymer GoF (cirrhosis) simultaneously with pulmonary circulating AAT LoF (emphysema); hepatic knockdown must be paired with lung augmentation or folding correction.",
 }
 
 # Exact 17 BIOLOGIC_CLASS_IDS partitioned into:
@@ -718,6 +745,7 @@ def _assess_common_disease_pilot(
         cur = merged.setdefault(did, dict(
             diseaseId=did, name=cat["name"], organ=cat["organ"],
             devMktPatientsM=cat["devMktPatientsM"], highUnmet=cat["highUnmet"],
+            payerTier=cat["payerTier"],
             exwasScore=None, exwasDirTrait="", exwasOr=None, exwasPExp=None, exwasCohort="",
             l2g=None, sources=[],
         ))
@@ -737,6 +765,7 @@ def _assess_common_disease_pilot(
         cur = merged.setdefault(did, dict(
             diseaseId=did, name=cat["name"], organ=cat["organ"],
             devMktPatientsM=cat["devMktPatientsM"], highUnmet=cat["highUnmet"],
+            payerTier=cat["payerTier"],
             exwasScore=None, exwasDirTrait="", exwasOr=None, exwasPExp=None, exwasCohort="",
             l2g=None, sources=[],
         ))
@@ -948,15 +977,18 @@ def _assess_common_disease_pilot(
     if not subpop_note and lead_same and "exwas" in lead_same["sources"] and not lead_same["biobankCircularityRisk"]:
         subpop_note = f"ExWAS rare-variant burden in {lead_same['name']} ({lead_same['exwasCohort']}) indicates a genetically definable carrier subpopulation bridge."
 
-    # Target common-disease patient scale (millions, developed markets)
+    # Target common-disease patient scale (millions, developed markets) & payer tier
     lead_common_name = lead_same["name"] if lead_same else (partner_links_sorted[0]["name"] if partner_links_sorted else "")
     lead_common_patients_m = lead_same["devMktPatientsM"] if lead_same else (partner_links_sorted[0]["devMktPatientsM"] if partner_links_sorted else 0.0)
+    lead_common_id = lead_same["diseaseId"] if lead_same else (partner_links_sorted[0]["diseaseId"] if partner_links_sorted else "")
+    lead_payer_tier = COMMON_DISEASE_CATALOG.get(lead_common_id, {}).get("payerTier", "") if lead_common_id else ""
 
     return dict(
         geneticBridgeTier=bridge_tier,
         hasSameOrganBridge=has_any_bridge,
         leadCommonDisease=lead_common_name,
         leadCommonDevMktPatientsM=lead_common_patients_m,
+        leadCommonPayerTier=lead_payer_tier,
         directionalConcordance=dir_status,
         biobankCircularityFlag=biobank_flag,
         pilotArchitecture=pilot_arch,
@@ -971,6 +1003,230 @@ def _assess_common_disease_pilot(
         complexOrPathwayPartnerLinks=partner_links_sorted,
         quantitativeBiomarkerLinks=biomarkers[:5],
         publicReleaseCaveat="Public OT 26.12 aggregate L2G + ExWAS omits restricted 23andMe/MVP cohorts; null or low L2G does not exclude shared biology.",
+    )
+
+
+def _compute_phenome_laws(
+    *,
+    gene: str,
+    disease_name: str,
+    modes: list[str],
+    families: list[str] | set[str],
+    eligible_modalities: list[str],
+    gn: dict,
+    enr: dict,
+    cs: dict,
+    comp: dict,
+    pop: dict,
+    burden: dict,
+    pilot: dict,
+    common_gen: dict,
+    gene_all_families: set[str] | None,
+    gene_lof_severity: dict | None,
+) -> dict:
+    """Compute Generalised Phenome-Wide Translational Laws 7-12 derived from 25+ historical successes & traps."""
+    g_data = (common_gen.get("genes") or {}).get(gene) or {}
+    orpha = enr.get("orphadata") or {}
+
+    # ── Law 8: Mendelian On-Target Pharmacology Safety Mirror & Cross-Organ Pleiotropy Liability Radar ──
+    loeuf = gn.get("loeuf")
+    shet = enr.get("shetPostMean")
+    crispr_core = bool(enr.get("crisprCoreEssential"))
+    ko_lethal = bool(cs.get("koHomLethal"))
+    lof_prof = int((gene_lof_severity or {}).get("maxLofProfound", burden.get("hpoProfoundCount", 0)))
+    lof_sev = int((gene_lof_severity or {}).get("maxLofSevere", burden.get("hpoSevereCount", 0)))
+    lof_has_mendelian = bool((gene_lof_severity or {}).get("hasLofStratum", bool(set(families or ()) & {"loss of function", "haploinsufficiency"})))
+
+    if (
+        (loeuf is not None and loeuf < 0.55)
+        or (shet is not None and shet >= 0.08)
+        or crispr_core
+        or (lof_has_mendelian and (lof_prof >= 1 or lof_sev >= 6))
+    ):
+        kd_mirror = "severe_human_lof_toxicity_ceiling"
+        kd_mirror_note = (
+            f"Human LoF safety mirror warns of high on-target knockdown ceiling "
+            f"(LOEUF={loeuf}, s_het={shet}, Mendelian LoF profound/severe HPOs={lof_prof}/{lof_sev}, CRISPR_core={crispr_core})."
+        )
+    elif (
+        (loeuf is not None and loeuf >= 0.80)
+        and (shet is None or shet < 0.03)
+        and not crispr_core
+        and (not lof_has_mendelian or (lof_prof == 0 and lof_sev <= 2))
+    ):
+        kd_mirror = "clean_human_ko_tolerant"
+        kd_mirror_note = (
+            f"Human LoF safety mirror supports broad knockdown tolerance "
+            f"(LOEUF={loeuf}, s_het={shet}, Mendelian LoF profound/severe HPOs={lof_prof}/{lof_sev}, non-essential CRISPR)."
+        )
+    else:
+        kd_mirror = "moderate_on_target_monitoring"
+        kd_mirror_note = (
+            f"Moderate human LoF safety mirror (LOEUF={loeuf}, s_het={shet}, LoF profound/severe HPOs={lof_prof}/{lof_sev}, "
+            f"mouse Hom-KO lethal={ko_lethal}); monitor dose-dependent organ-specific on-target liabilities."
+        )
+
+    # Cross-organ pleiotropic GWAS & biomarker on-target safety radar (catches SOST->MI, MTTP->ALT/MASLD, NLRP3->neutropenia, ABCG5/8->sitosterolemia)
+    liability_warnings: list[str] = []
+    for cl in (pilot.get("crossOrganCommonLinks") or []):
+        l2g_v = cl.get("l2g") or 0.0
+        ex_v = cl.get("exwasScore") or 0.0
+        if l2g_v >= 0.55 or ex_v >= 0.40:
+            ev_txt = f"L2G={l2g_v}" if l2g_v else f"ExWAS={ex_v} {cl.get('exwasDirTrait', '')}".strip()
+            liability_warnings.append(f"Off-organ common liability: {cl['name']} ({ev_txt})")
+    for eb in (g_data.get("exwasBiomarker") or []):
+        bnm = (eb.get("name") or "").lower()
+        bdir = eb.get("dirTrait") or ""
+        if any(k in bnm for k in ("alanine aminotransferase", "aspartate aminotransferase", "bilirubin", "liver")) and bdir == "risk":
+            liability_warnings.append(f"ExWAS hepatic enzyme elevation on LoF: {eb['name']} (score={eb['score']})")
+        elif any(k in bnm for k in ("neutrophil", "leukocyte", "platelet")) and bdir == "protect" and eb.get("score", 0) >= 0.50:
+            liability_warnings.append(f"ExWAS cytopenia/immune-suppression signal on LoF: {eb['name']} drops (score={eb['score']})")
+    liability_warnings = liability_warnings[:4]
+
+    # ── Law 7: Protective-Mimetic ('Inverse') Rare-to-Common Opportunity (SOST / PCSK9 / APOC3 / F11 / SLC22A12 law) ──
+    prot_targets: list[dict] = []
+    for ex in (g_data.get("exwasClinical") or []):
+        if ex.get("dirTrait") == "protect" and float(ex.get("score") or 0.0) >= 0.25:
+            did = ex["diseaseId"]
+            cat = COMMON_DISEASE_CATALOG.get(did)
+            prot_targets.append(dict(
+                diseaseId=did,
+                name=(cat["name"] if cat else ex["name"]),
+                score=float(ex["score"]),
+                oddsRatio=ex.get("oddsRatio"),
+                pExp=ex.get("pExp"),
+                cohort=ex.get("cohort") or "",
+                payerTier=(cat["payerTier"] if cat else "Unclassified"),
+            ))
+    # Also detect canonical protective bone/lipid/pain Mendelian mimicry when rare phenotype is a benign/high-mass extreme
+    dlow = disease_name.lower()
+    is_protective_extreme_pheno = any(k in dlow for k in (
+        "sclerosteosis", "van buchem", "high bone mass", "hypouricemia", "hypocholesterolemia",
+        "hyperalphalipoproteinemia", "factor xi deficiency", "insensitivity to pain", "hereditary persistence of fetal hemoglobin",
+    ))
+    has_prot_signal = bool(prot_targets) or is_protective_extreme_pheno
+    if has_prot_signal:
+        if kd_mirror == "severe_human_lof_toxicity_ceiling":
+            prot_verdict = "caution_mendelian_lof_toxicity_mirror"
+        elif liability_warnings:
+            prot_verdict = "protective_mimetic_with_pleiotropic_warning"
+        else:
+            prot_verdict = "clean_human_protective_knockout_mimetic"
+    else:
+        prot_verdict = "none_detected_in_public_ot_26_12"
+
+    # ── Law 9: Payer Tier & Therapeutic-Index Compression (Alexion C5 P1 vs CANTOS NLRP3 P3 wall) ──
+    lead_payer = pilot.get("leadCommonPayerTier") or ""
+    pilot_arch = pilot.get("pilotArchitecture") or "Rare_Standalone_Only"
+    if not pilot.get("hasSameOrganBridge"):
+        ti_status = "rare_standalone_orphan_pricing"
+        ti_note = "No bridged common indication; reimbursed under orphan/HST benefit-risk and pricing frameworks."
+    elif lead_payer == "P1_Specialty_HighPrice_Biologic":
+        ti_status = "smooth_specialty_to_specialty"
+        ti_note = f"Specialty-to-specialty expansion into {pilot.get('leadCommonDisease')} (P1 $30k-$150k/yr biologic precedent; Alexion C5 / GBA1-PD / TBK1-ALS model)."
+    elif lead_payer == "P2_Mass_Biologic_CVOT":
+        ti_status = "mass_biologic_cvot_and_sku_required"
+        ti_note = f"Mass-biologic cardiometabolic/organ expansion into {pilot.get('leadCommonDisease')} (P2 $3k-$12k/yr precedent; requires outcomes trial, clean safety mirror, and SKU/price architecture)."
+    else:
+        ti_status = "severe_primary_care_ti_compression"
+        ti_note = f"Genericized primary-care wall in {pilot.get('leadCommonDisease') or 'linked common trait'} (P3 <$1k/yr generic SoC; high therapeutic-index compression & CANTOS-style reimbursement risk unless refractory subpopulation)."
+
+    # ── Law 10: Chronic-SoC Gene-Therapy Adoption Trap (F8/F9 Roctavian & Hemgenix law) ──
+    mods_set = set(eligible_modalities or ())
+    active_bio = set(comp.get("activeBiologicModalities") or ())
+    has_onetime_gt = bool(mods_set & ONE_TIME_GT_MODALITIES) or bool(active_bio & {"in_vivo_gene_therapy", "ex_vivo_hsc_gene", "gene_editing"})
+    soc_status = burden.get("socUnmetNeedStatus") or "full_unmet_need"
+    if soc_status == "occupied_high_soc_bar" and has_onetime_gt:
+        gt_adopt = "high_chronic_soc_adoption_trap"
+        gt_adopt_note = "Approved convenient/effective chronic SoC already treats primary organ; irreversible one-time gene therapy faces severe Hemophilia-A (Roctavian)-style adoption headwinds."
+    elif soc_status == "partial_cns_or_modality_gap" and has_onetime_gt:
+        gt_adopt = "differentiated_cns_or_organ_gap_window"
+        gt_adopt_note = "Approved systemic SoC leaves a residual CNS/organ gap; one-time CNS-penetrant biologic can achieve rapid adoption if durable."
+    elif has_onetime_gt:
+        gt_adopt = "clear_unmet_gt_adoption_window"
+        gt_adopt_note = "No approved primary-organ SoC blocks one-time genetic medicine adoption (SMA/MLD/LCA2 archetype)."
+    else:
+        gt_adopt = "not_applicable_chronic_or_non_gt"
+        gt_adopt_note = "Primary routed modalities are chronic/repeatable biologics rather than irreversible one-time gene therapy."
+
+    # ── Law 11: Same-Gene Opposite-Mechanism / Multi-Organ Dual-Direction Trap (SERPINA1 / SCN5A / LRP5 law) ──
+    all_f = set(gene_all_families or set(families or ()))
+    has_dual_fams = bool(all_f & {"loss of function", "haploinsufficiency"}) and bool(all_f & {"gain of function", "dominant negative", "dosage gain"})
+    canon_dual_note = CANONICAL_DUAL_ORGAN_OPPOSITE_GENES.get(gene, "")
+    is_dual_mech_trap = has_dual_fams or bool(canon_dual_note)
+    if canon_dual_note:
+        dual_note = canon_dual_note
+    elif has_dual_fams:
+        dual_note = f"Gene {gene} causes BOTH LoF and GoF/DN Mendelian syndromes ({', '.join(sorted(all_f))}); systemic dosage shifts risk inducing the opposite-direction pathology (require allele/organ selectivity)."
+    else:
+        dual_note = "Single predominant curated mechanism direction across Mendelian strata."
+
+    # ── Law 12: Surrogate Biomarker Accelerated-Approval & Pre-Symptomatic Screening Path (SOD1 / SMN1 / APP law) ──
+    fluid_sources = []
+    if enr.get("csfProteomeVerified"):
+        fluid_sources.append("Yang_CSF")
+    if enr.get("olinkAssayAvailable"):
+        fluid_sources.append("Olink_3072")
+    if enr.get("hpaPlasmaVerified"):
+        fluid_sources.append("HPA_Plasma")
+    if pilot.get("quantitativeBiomarkerLinks"):
+        fluid_sources.append("OT2612_QuantBiomarker")
+    has_fluid_surrogate = bool(fluid_sources)
+
+    mset = set(modes or ())
+    inhs_l = {x.lower() for x in (orpha.get("inheritances") or ())}
+    is_ad = bool(mset & {"monoallelic", "monoallelic_autosomal", "dosage"}) or ("autosomal dominant" in inhs_l and "autosomal recessive" not in inhs_l)
+    onset = orpha.get("onsetWindow", "unknown")
+    qaly = burden.get("qalyHorizonTier", "")
+
+    if is_ad and onset in ("adolescent_or_adult", "childhood_postnatal", "all_ages"):
+        screen_path = "ad_family_cascade_presymptomatic"
+        screen_note = "Autosomal dominant cascade screening enables presymptomatic carrier enrollment prior to irreversible organ loss (SOD1 ATLAS / TTR / GRN / CSF1R model)."
+    elif (not is_ad) and qaly == "Q1_HST_Catastrophic_HighQALY" and onset in ("infancy_postnatal", "antenatal_or_neonatal", "childhood_postnatal"):
+        screen_path = "ar_newborn_screening_eligible"
+        screen_note = "Severe early-onset recessive burden qualifies for newborn-screening presymptomatic intervention (SMN1 NURTURE / MLD / Krabbe model)."
+    elif not has_fluid_surrogate and burden.get("burdenArchetype") == "progressive_neurodegeneration_dementia":
+        screen_path = "late_intervention_biomarker_gap_risk"
+        screen_note = "Progressive neurodegeneration without a verified fluid surrogate or cascade window carries elevated late-intervention clinical trial risk (DIAN-TU / GENERATION-HD1 trap)."
+    else:
+        screen_path = "postnatal_symptomatic_chronic"
+        screen_note = "Postnatal clinical diagnosis with standard symptomatic/progression trial design."
+
+    return dict(
+        law7ProtectiveMimetic=dict(
+            hasProtectiveMimeticSignal=has_prot_signal,
+            verdict=prot_verdict,
+            protectiveTargets=prot_targets[:4],
+            isProtectiveExtremePhenotype=is_protective_extreme_pheno,
+            benignKnockoutBlindSpotNote="70.1% (47/67) of human ExWAS LoF->protect clinical targets (e.g. IL33, ANGPTL3, SLC30A8, MAP3K15) are benign knockouts absent from Mendelian catalogs.",
+        ),
+        law8OnTargetSafetyMirror=dict(
+            knockdownSafetyMirror=kd_mirror,
+            note=kd_mirror_note,
+            crossOrganLiabilityWarnings=liability_warnings,
+            hasCrossOrganLiabilityWarning=bool(liability_warnings),
+        ),
+        law9PayerAndTiCompression=dict(
+            status=ti_status,
+            leadCommonPayerTier=lead_payer or "None",
+            note=ti_note,
+        ),
+        law10GeneTherapyAdoptionTrap=dict(
+            status=gt_adopt,
+            hasAdoptionTrap=(gt_adopt == "high_chronic_soc_adoption_trap"),
+            note=gt_adopt_note,
+        ),
+        law11DualMechanismGeneTrap=dict(
+            sameGeneOppositeMechanisms=is_dual_mech_trap,
+            geneAllFamilies=sorted(all_f),
+            note=dual_note,
+        ),
+        law12SurrogateAndScreeningPath=dict(
+            hasFluidSurrogatePath=has_fluid_surrogate,
+            fluidSurrogateSources=fluid_sources,
+            presymptomaticWindowPath=screen_path,
+            note=screen_note,
+        ),
     )
 
 
@@ -998,6 +1254,8 @@ def compute_commercial_and_pilot_potential(
     hpo_atlas: dict,
     common_gen: dict,
     cp_partners: list[str],
+    gene_all_families: set[str] | None = None,
+    gene_lof_severity: dict | None = None,
 ) -> dict:
     """Assemble transparent, non-collapsed 3-pillar Commercial Potential & Rare-to-Common Pilot profile."""
     orpha = enr.get("orphadata") or {}
@@ -1054,6 +1312,13 @@ def compute_commercial_and_pilot_potential(
         archetype = "A6_Low_Burden_or_Structural_Barrier"
         rationale = f"Lower QALY/burden ({qaly}) or pure antenatal structural barrier ({onset}) without an actionable postnatal common-disease bridge."
 
+    phenome_laws = _compute_phenome_laws(
+        gene=gene, disease_name=disease_name, modes=modes, families=families or (),
+        eligible_modalities=eligible_modalities, gn=gn, enr=enr, cs=cs, comp=comp,
+        pop=pop, burden=burden, pilot=pilot, common_gen=common_gen,
+        gene_all_families=gene_all_families, gene_lof_severity=gene_lof_severity,
+    )
+
     return dict(
         commercialArchetype=archetype,
         commercialRationale=rationale,
@@ -1061,4 +1326,5 @@ def compute_commercial_and_pilot_potential(
         patientPopulation=pop,
         healthSystemBurden=burden,
         commonDiseasePilot=pilot,
+        phenomeLaws=phenome_laws,
     )

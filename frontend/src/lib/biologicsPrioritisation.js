@@ -47,6 +47,19 @@ export const PILOT_ARCHITECTURE_LABELS = {
     Rare_Standalone_Only: 'Rare Standalone Only (no verified public OT 26.12 common link)',
 };
 
+export const SAFETY_MIRROR_LABELS = {
+    clean_human_ko_tolerant: 'Clean human KO tolerant (PCSK9 / APOC3 / F11 class)',
+    moderate_on_target_monitoring: 'Moderate on-target monitoring (DBH / SOST / TYK2 class)',
+    severe_human_lof_toxicity_ceiling: 'Severe human LoF toxicity ceiling (MTTP / APOB / TERT class)',
+};
+
+export const PAYER_TI_LABELS = {
+    smooth_specialty_to_specialty: 'P1 · Smooth specialty-to-specialty ($30k–$150k/yr; Alexion C5 / GBA1)',
+    mass_biologic_cvot_and_sku_required: 'P2 · Mass-biologic CVOT & SKU required ($3k–$12k/yr; PCSK9 / F11)',
+    severe_primary_care_ti_compression: 'P3 · Primary-care generic wall / TI compression (CANTOS NLRP3)',
+    rare_standalone_orphan_pricing: 'Rare standalone orphan / HST pricing',
+};
+
 export const DELIVERY_LABELS = {
     T1a_Secreted_Extracellular: 'T1a · Secreted extracellular (mAb / protein / depot)',
     T1b_Lysosomal_CrossCorrectable: 'T1b · Soluble luminal lysosomal (ERT / BBB-shuttle / HSC)',
@@ -79,6 +92,8 @@ export function parseIndexRows(rawRows) {
             underdiagnosisStatus, qalyHorizonTier, unmetAdjustedBurdenMidUsdM,
             geneticBridgeTier, pilotArchitecture, directionalConcordance,
             leadCommonDisease, leadCommonDevMktPatientsM,
+            hasProtectiveMimetic, knockdownSafetyMirror, hasCrossOrganLiability,
+            payerTiStatus, hasGtAdoptionTrap, sameGeneDualMechanism, presymptomaticWindowPath,
         ] = row;
         if (!id || !gene || !entity || !shard) throw new Error('Malformed biologics index row');
         return {
@@ -132,6 +147,13 @@ export function parseIndexRows(rawRows) {
             directionalConcordance: directionalConcordance || '',
             leadCommonDisease: leadCommonDisease || '',
             leadCommonDevMktPatientsM: Number(leadCommonDevMktPatientsM) || 0,
+            hasProtectiveMimetic: Boolean(hasProtectiveMimetic),
+            knockdownSafetyMirror: knockdownSafetyMirror || '',
+            hasCrossOrganLiability: Boolean(hasCrossOrganLiability),
+            payerTiStatus: payerTiStatus || '',
+            hasGtAdoptionTrap: Boolean(hasGtAdoptionTrap),
+            sameGeneDualMechanism: Boolean(sameGeneDualMechanism),
+            presymptomaticWindowPath: presymptomaticWindowPath || '',
         };
     });
 }
@@ -149,6 +171,10 @@ export function filterBiologicsRows(rows, {
     pilotArchitecture = '',
     hasCommonBridgeOnly = false,
     highUnderdiagnosisOnly = false,
+    protectiveMimeticOnly = false,
+    cleanKoMirrorOnly = false,
+    excludeDualMechTrap = false,
+    payerTiStatus = '',
     unoccupiedOnly = false,
     strictWhiteSpaceOnly = false,
     biologicWhiteSpaceOnly = false,
@@ -174,6 +200,10 @@ export function filterBiologicsRows(rows, {
         if (pilotArchitecture && r.pilotArchitecture !== pilotArchitecture) return false;
         if (hasCommonBridgeOnly && (!r.pilotArchitecture || r.pilotArchitecture === 'Rare_Standalone_Only')) return false;
         if (highUnderdiagnosisOnly && r.underdiagnosisStatus !== 'high_underdiagnosis_upside_ad') return false;
+        if (protectiveMimeticOnly && !r.hasProtectiveMimetic) return false;
+        if (cleanKoMirrorOnly && r.knockdownSafetyMirror !== 'clean_human_ko_tolerant') return false;
+        if (excludeDualMechTrap && r.sameGeneDualMechanism) return false;
+        if (payerTiStatus && r.payerTiStatus !== payerTiStatus) return false;
         if (unoccupiedOnly && !r.unoccupiedOT) return false;
         if (strictWhiteSpaceOnly && !r.strictWhiteSpace) return false;
         if (biologicWhiteSpaceOnly && !r.biologicWhiteSpace) return false;
@@ -229,6 +259,8 @@ export function toBiologicsCsv(rows) {
         'underdiagnosis_status', 'qaly_horizon_tier', 'unmet_adjusted_burden_mid_usd_m',
         'genetic_bridge_tier', 'pilot_architecture', 'directional_concordance',
         'lead_common_disease', 'lead_common_dev_mkt_patients_m',
+        'has_protective_mimetic', 'knockdown_safety_mirror', 'has_cross_organ_liability',
+        'payer_ti_status', 'has_gt_adoption_trap', 'same_gene_dual_mechanism', 'presymptomatic_window_path',
         'clinvar_variants', 'cds_bp', 'tight_paralogs',
     ];
     const esc = (v) => {
@@ -253,6 +285,10 @@ export function toBiologicsCsv(rows) {
             r.underdiagnosisStatus, r.qalyHorizonTier, r.unmetAdjustedBurdenMidUsdM ?? '',
             r.geneticBridgeTier, r.pilotArchitecture, r.directionalConcordance,
             r.leadCommonDisease, r.leadCommonDevMktPatientsM,
+            r.hasProtectiveMimetic ? 'true' : 'false', r.knockdownSafetyMirror,
+            r.hasCrossOrganLiability ? 'true' : 'false', r.payerTiStatus,
+            r.hasGtAdoptionTrap ? 'true' : 'false', r.sameGeneDualMechanism ? 'true' : 'false',
+            r.presymptomaticWindowPath,
             r.nVariants, r.cdsBp, r.paralogCount,
         ].map(esc).join(','));
     }

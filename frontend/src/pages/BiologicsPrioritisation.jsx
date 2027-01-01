@@ -13,7 +13,9 @@ import {
     DELIVERY_LABELS,
     GATE_LABELS,
     ONSET_WINDOW_LABELS,
+    PAYER_TI_LABELS,
     PILOT_ARCHITECTURE_LABELS,
+    SAFETY_MIRROR_LABELS,
     filterBiologicsRows,
     parseIndexRows,
     summarizeByModality,
@@ -208,6 +210,19 @@ function StratumDetail({ detail, classMap }) {
                             {detail.commercialPotential.commonDiseasePilot.crossOrganCommonLinks.map((x) => `${x.name} (L2G=${x.l2g ?? '—'})`).join(' · ')}
                         </p>
                     )}
+                    {detail.commercialPotential.phenomeLaws && (
+                        <div>
+                            <h4>Generalised Phenome-Wide Translational Laws (Laws 7–12)</h4>
+                            <ul>
+                                <li><strong>Law 7 · Protective-Mimetic (Inverse Knockout):</strong> {detail.commercialPotential.phenomeLaws.law7ProtectiveMimetic?.verdict}{detail.commercialPotential.phenomeLaws.law7ProtectiveMimetic?.protectiveTargets?.length ? ` (${detail.commercialPotential.phenomeLaws.law7ProtectiveMimetic.protectiveTargets.map((t) => `${t.name}${t.oddsRatio ? ` OR=${t.oddsRatio}` : ''}`).join('; ')})` : ''}</li>
+                                <li><strong>Law 8 · Mendelian On-Target Safety Mirror:</strong> {SAFETY_MIRROR_LABELS[detail.commercialPotential.phenomeLaws.law8OnTargetSafetyMirror?.knockdownSafetyMirror] || detail.commercialPotential.phenomeLaws.law8OnTargetSafetyMirror?.knockdownSafetyMirror} — {detail.commercialPotential.phenomeLaws.law8OnTargetSafetyMirror?.note}{detail.commercialPotential.phenomeLaws.law8OnTargetSafetyMirror?.crossOrganLiabilityWarnings?.length ? ` · Warnings: ${detail.commercialPotential.phenomeLaws.law8OnTargetSafetyMirror.crossOrganLiabilityWarnings.join('; ')}` : ''}</li>
+                                <li><strong>Law 9 · Payer &amp; Therapeutic-Index Compression:</strong> {PAYER_TI_LABELS[detail.commercialPotential.phenomeLaws.law9PayerAndTiCompression?.status] || detail.commercialPotential.phenomeLaws.law9PayerAndTiCompression?.status} — {detail.commercialPotential.phenomeLaws.law9PayerAndTiCompression?.note}</li>
+                                <li><strong>Law 10 · Chronic-SoC Gene-Therapy Adoption Trap:</strong> {detail.commercialPotential.phenomeLaws.law10GeneTherapyAdoptionTrap?.status} — {detail.commercialPotential.phenomeLaws.law10GeneTherapyAdoptionTrap?.note}</li>
+                                <li><strong>Law 11 · Same-Gene Opposite-Mechanism Trap:</strong> {detail.commercialPotential.phenomeLaws.law11DualMechanismGeneTrap?.sameGeneOppositeMechanisms ? 'FLAGGED' : 'Clear'} — {detail.commercialPotential.phenomeLaws.law11DualMechanismGeneTrap?.note}</li>
+                                <li><strong>Law 12 · Surrogate Biomarker &amp; Pre-Symptomatic Window:</strong> {detail.commercialPotential.phenomeLaws.law12SurrogateAndScreeningPath?.presymptomaticWindowPath} ({(detail.commercialPotential.phenomeLaws.law12SurrogateAndScreeningPath?.fluidSurrogateSources || []).join(', ') || 'no fluid surrogate'}) — {detail.commercialPotential.phenomeLaws.law12SurrogateAndScreeningPath?.note}</li>
+                            </ul>
+                        </div>
+                    )}
                     <p><small>{detail.commercialPotential.commonDiseasePilot?.publicReleaseCaveat}</small></p>
                 </section>
             )}
@@ -346,6 +361,10 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
     const pilotArchitecture = params.get('pilot') || '';
     const hasCommonBridgeOnly = params.get('cbridge') === '1';
     const highUnderdiagnosisOnly = params.get('underdiag') === '1';
+    const protectiveMimeticOnly = params.get('pmim') === '1';
+    const cleanKoMirrorOnly = params.get('cleanko') === '1';
+    const excludeDualMechTrap = params.get('nodual') === '1';
+    const payerTiStatus = params.get('payti') || '';
     const unoccupiedOnly = params.get('unoccupied') === '1';
     const strictWhiteSpaceOnly = params.get('ws') === '1';
     const mouseNeuroPhenocopyOnly = params.get('mpneuro') === '1';
@@ -365,10 +384,11 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
         () => filterBiologicsRows(rows, {
             q, modality, gate, delivery, route, competitionTier, onsetWindow,
             commercialArchetype, commercialScaleTier, pilotArchitecture, hasCommonBridgeOnly, highUnderdiagnosisOnly,
+            protectiveMimeticOnly, cleanKoMirrorOnly, excludeDualMechTrap, payerTiStatus,
             unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox,
             plasmaVerifiedOnly, csfOrOlinkOnly, tangoPoisonExonOnly, clearFdaOddOnly, dmsAssayOnly, paralogOnly,
         }),
-        [rows, q, modality, gate, delivery, route, competitionTier, onsetWindow, commercialArchetype, commercialScaleTier, pilotArchitecture, hasCommonBridgeOnly, highUnderdiagnosisOnly, unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, plasmaVerifiedOnly, csfOrOlinkOnly, tangoPoisonExonOnly, clearFdaOddOnly, dmsAssayOnly, paralogOnly]
+        [rows, q, modality, gate, delivery, route, competitionTier, onsetWindow, commercialArchetype, commercialScaleTier, pilotArchitecture, hasCommonBridgeOnly, highUnderdiagnosisOnly, protectiveMimeticOnly, cleanKoMirrorOnly, excludeDualMechTrap, payerTiStatus, unoccupiedOnly, strictWhiteSpaceOnly, mouseNeuroPhenocopyOnly, excludeWtOverexpTox, plasmaVerifiedOnly, csfOrOlinkOnly, tangoPoisonExonOnly, clearFdaOddOnly, dmsAssayOnly, paralogOnly]
     );
     const modalitySummary = useMemo(
         () => summarizeByModality(filtered, manifest.biologicClasses || []),
@@ -502,6 +522,24 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                         <label>
                             <input type="checkbox" checked={highUnderdiagnosisOnly} onChange={(e) => update({ underdiag: e.target.checked ? '1' : '' })} />
                             {' '}High AD genetic under-diagnosis upside
+                        </label>
+                        <label>Payer &amp; TI compression (Law 9)
+                            <select value={payerTiStatus} onChange={(e) => update({ payti: e.target.value })}>
+                                <option value="">All payer/TI tiers</option>
+                                {Object.entries(PAYER_TI_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={protectiveMimeticOnly} onChange={(e) => update({ pmim: e.target.checked ? '1' : '' })} />
+                            {' '}Protective-mimetic inverse knockout (Law 7)
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={cleanKoMirrorOnly} onChange={(e) => update({ cleanko: e.target.checked ? '1' : '' })} />
+                            {' '}Clean human KO safety mirror (Law 8)
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={excludeDualMechTrap} onChange={(e) => update({ nodual: e.target.checked ? '1' : '' })} />
+                            {' '}Exclude same-gene dual-mechanism trap (Law 11)
                         </label>
                         <label>
                             <input type="checkbox" checked={plasmaVerifiedOnly} onChange={(e) => update({ plasma: e.target.checked ? '1' : '' })} />
@@ -667,6 +705,11 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                                 <li>Same-organ common-disease pilot bridge (OT 26.12): {num(validation.commercialPilotSummary.strataCoverage?.hasSameOrganCommonBridge)} strata</li>
                                 <li>High AD genetic under-diagnosis upside (gnomAD lof.mu / GeneBayes s_het): {num(validation.commercialPilotSummary.strataCoverage?.highUnderdiagnosisUpsideAD)} strata</li>
                                 <li>Biobank Mendelian-ascertainment circularity flagged: {num(validation.commercialPilotSummary.strataCoverage?.biobankCircularityFlagged)} strata</li>
+                                {validation.commercialPilotSummary.phenomeLaws?.flags && (
+                                    <li>
+                                        Phenome-wide Laws 7–12 flags: protective-mimetic={num(validation.commercialPilotSummary.phenomeLaws.flags.protectiveMimeticSignal)} · cross-organ liability warnings={num(validation.commercialPilotSummary.phenomeLaws.flags.crossOrganLiabilityWarning)} · chronic-SoC GT adoption traps={num(validation.commercialPilotSummary.phenomeLaws.flags.geneTherapyChronicSocTrap)} · same-gene dual-mechanism traps={num(validation.commercialPilotSummary.phenomeLaws.flags.sameGeneDualMechanismTrap)} · fluid surrogate paths={num(validation.commercialPilotSummary.phenomeLaws.flags.hasFluidSurrogatePath)}
+                                    </li>
+                                )}
                                 {Object.entries(validation.commercialPilotSummary.archetypes || {}).map(([k, v]) => (
                                     <li key={k}><strong>{COMMERCIAL_ARCHETYPE_LABELS[k] || k}:</strong> {num(v)} strata</li>
                                 ))}

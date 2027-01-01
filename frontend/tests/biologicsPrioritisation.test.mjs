@@ -21,6 +21,7 @@ const SAMPLE_RAW = [
         'aligned_diagnosed_and_genetic', 'Q2_Substantial_Adult_Progressive', 697.5,
         'Tier1_Direct_Strong_Common_Link', 'Type_A_Direct_Asset_Expansion', 'verified_concordant_knockdown',
         'Amyloidosis (incl. wild-type ATTR cardiomyopathy)', 0.5,
+        true, 'clean_human_ko_tolerant', false, 'smooth_specialty_to_specialty', false, false, 'ad_family_cascade_presymptomatic',
     ],
     [
         'id2', 'CTSF', 'MONDO:0014000', 'Neuronal ceroid lipofuscinosis 13', ['loss of function'],
@@ -34,6 +35,7 @@ const SAMPLE_RAW = [
         'confirmed_nano_rare_ar', 'Q2_Substantial_Adult_Progressive', 11.7,
         'None_in_Public_OT_26_12', 'Rare_Standalone_Only', 'no_common_link',
         '', 0.0,
+        false, 'moderate_on_target_monitoring', true, 'rare_standalone_orphan_pricing', false, false, 'postnatal_symptomatic_chronic',
     ],
     [
         'id3', 'MECP2', 'MONDO:0010726', 'Rett syndrome', ['loss of function'],
@@ -47,6 +49,7 @@ const SAMPLE_RAW = [
         'high_underdiagnosis_upside_ad', 'Q1_HST_Catastrophic_HighQALY', 4536.0,
         'None_in_Public_OT_26_12', 'Rare_Standalone_Only', 'no_common_link',
         '', 0.0,
+        false, 'severe_human_lof_toxicity_ceiling', false, 'rare_standalone_orphan_pricing', true, true, 'ar_newborn_screening_eligible',
     ],
 ];
 
@@ -67,6 +70,9 @@ test('parseIndexRows parses valid rows and rejects malformed records', () => {
     assert.equal(rows[0].pilotArchitecture, 'Type_A_Direct_Asset_Expansion');
     assert.equal(rows[1].commercialScaleTier, 'C4_NanoRare_Academic_or_Pilot');
     assert.equal(rows[2].underdiagnosisStatus, 'high_underdiagnosis_upside_ad');
+    assert.equal(rows[0].hasProtectiveMimetic, true);
+    assert.equal(rows[0].knockdownSafetyMirror, 'clean_human_ko_tolerant');
+    assert.equal(rows[2].sameGeneDualMechanism, true);
     assert.throws(() => parseIndexRows([['', '', '', '']]));
 });
 
@@ -90,6 +96,10 @@ test('filterBiologicsRows scopes by modality, gate, competition tier, white spac
     assert.equal(filterBiologicsRows(rows, { pilotArchitecture: 'Type_A_Direct_Asset_Expansion' })[0].gene, 'TTR');
     assert.equal(filterBiologicsRows(rows, { hasCommonBridgeOnly: true })[0].gene, 'TTR');
     assert.equal(filterBiologicsRows(rows, { highUnderdiagnosisOnly: true })[0].gene, 'MECP2');
+    assert.equal(filterBiologicsRows(rows, { protectiveMimeticOnly: true })[0].gene, 'TTR');
+    assert.equal(filterBiologicsRows(rows, { cleanKoMirrorOnly: true })[0].gene, 'TTR');
+    assert.equal(filterBiologicsRows(rows, { excludeDualMechTrap: true }).length, 2);
+    assert.equal(filterBiologicsRows(rows, { payerTiStatus: 'smooth_specialty_to_specialty' })[0].gene, 'TTR');
     assert.equal(filterBiologicsRows(rows, { q: 'amyloidosis' })[0].gene, 'TTR');
 });
 
@@ -106,5 +116,6 @@ test('summarizeByModality and toBiologicsCsv preserve counts and scoped columns'
     assert.match(csv, /orphadata_onset_window,orphadata_prevalence,hpa_plasma_verified/);
     assert.match(csv, /hpa_sc_brain_cell,csf_proteome_verified,olink_3072_assay,tango_poison_exon_events,fda_active_exact_odd/);
     assert.match(csv, /commercial_archetype,commercial_scale_tier,addressable_dev_mkt_mid,underdiagnosis_status,qaly_horizon_tier/);
+    assert.match(csv, /has_protective_mimetic,knockdown_safety_mirror,has_cross_organ_liability,payer_ti_status/);
     assert.match(csv, /CTSF,MONDO:0014000/);
 });

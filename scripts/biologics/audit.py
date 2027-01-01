@@ -94,6 +94,11 @@ def verify_release(site: Path = OUT) -> dict:
     assert comm_sum["strataCoverage"]["highUnderdiagnosisUpsideAD"] >= 500
     assert comm_sum["strataCoverage"]["biobankCircularityFlagged"] >= 10
     assert comm_sum["commonGeneticsProvenance"]["rawSnpGwasSummaryStatsIngested"] == 0
+    pl_sum = comm_sum["phenomeLaws"]["flags"]
+    assert pl_sum["protectiveMimeticSignal"] >= 20
+    assert pl_sum["crossOrganLiabilityWarning"] >= 200
+    assert pl_sum["sameGeneDualMechanismTrap"] >= 500
+    assert pl_sum["hasFluidSurrogatePath"] >= 1_500
 
     # 5. Verify key adversarial controls in the real genome-wide release!
     # CHD2 upper-tail dosage ceiling blocks uncalibrated single-AAV
@@ -222,6 +227,48 @@ def verify_release(site: Path = OUT) -> dict:
     prkcsh_r = [r for (g, _), r in by_gene_entity.items() if g == "PRKCSH"]
     assert prkcsh_r and prkcsh_r[0]["commercialPotential"]["commercialArchetype"] == "A1_Rare_to_Common_Flagship"
     assert prkcsh_r[0]["commercialPotential"]["commonDiseasePilot"]["directionalConcordance"] == "verified_concordant_upregulate"
+
+    # 5. Phenome-wide Historical Gold Standards & Adversarial Cautionary Traps (Laws 7-12):
+    # - Law 7 Protective-Mimetic + Law 8 Clean KO Mirror: F11 (FXIa VTE/stroke), SLC2A9, PCSK9, APOC3;
+    #   whereas SLC22A12 (URAT1 lesinurad — acute renal failure black box) must flag moderate_on_target_monitoring!
+    for pm_g in ("F11", "SLC2A9", "PCSK9", "APOC3"):
+        recs = [r for (g, _), r in by_gene_entity.items() if g == pm_g]
+        assert recs and recs[0]["commercialPotential"]["phenomeLaws"]["law7ProtectiveMimetic"]["hasProtectiveMimeticSignal"], f"Expected {pm_g} protective mimetic"
+        assert recs[0]["commercialPotential"]["phenomeLaws"]["law8OnTargetSafetyMirror"]["knockdownSafetyMirror"] == "clean_human_ko_tolerant", f"Expected {pm_g} clean human KO mirror"
+    slc22 = [r for (g, _), r in by_gene_entity.items() if g == "SLC22A12"]
+    assert slc22 and slc22[0]["commercialPotential"]["phenomeLaws"]["law7ProtectiveMimetic"]["hasProtectiveMimeticSignal"]
+    assert slc22[0]["commercialPotential"]["phenomeLaws"]["law8OnTargetSafetyMirror"]["knockdownSafetyMirror"] == "moderate_on_target_monitoring"
+    for sit_g in ("ABCG5", "ABCG8"):
+        recs = [r for (g, _), r in by_gene_entity.items() if g == sit_g]
+        assert recs and recs[0]["commercialPotential"]["phenomeLaws"]["law7ProtectiveMimetic"]["hasProtectiveMimeticSignal"]
+        assert any("coronary" in w.lower() for w in recs[0]["commercialPotential"]["phenomeLaws"]["law8OnTargetSafetyMirror"]["crossOrganLiabilityWarnings"])
+
+    # - Law 8 On-Target Toxicity Mirror & Cross-Organ Pleiotropy Radar:
+    #   SOST (romosozumab MI black box), MTTP (lomitapide ALT/MASLD steatosis), NLRP3 (CANTOS neutropenia), APOB/TERT (severe LoF ceiling)
+    sost_r = [r for (g, _), r in by_gene_entity.items() if g == "SOST"]
+    assert sost_r and sost_r[0]["commercialPotential"]["phenomeLaws"]["law7ProtectiveMimetic"]["hasProtectiveMimeticSignal"]
+    assert any("myocardial infarction" in w.lower() for w in sost_r[0]["commercialPotential"]["phenomeLaws"]["law8OnTargetSafetyMirror"]["crossOrganLiabilityWarnings"])
+
+    mttp_r = [r for (g, _), r in by_gene_entity.items() if g == "MTTP"]
+    assert mttp_r and mttp_r[0]["commercialPotential"]["phenomeLaws"]["law8OnTargetSafetyMirror"]["knockdownSafetyMirror"] == "severe_human_lof_toxicity_ceiling"
+    assert any("alanine aminotransferase" in w.lower() or "masld" in w.lower() for w in mttp_r[0]["commercialPotential"]["phenomeLaws"]["law8OnTargetSafetyMirror"]["crossOrganLiabilityWarnings"])
+
+    nlrp3_r = [r for (g, _), r in by_gene_entity.items() if g == "NLRP3"]
+    assert nlrp3_r and any("neutrophil" in w.lower() for w in nlrp3_r[0]["commercialPotential"]["phenomeLaws"]["law8OnTargetSafetyMirror"]["crossOrganLiabilityWarnings"])
+
+    for tox_g in ("APOB", "TERT"):
+        recs = [r for (g, _), r in by_gene_entity.items() if g == tox_g]
+        assert recs and recs[0]["commercialPotential"]["phenomeLaws"]["law8OnTargetSafetyMirror"]["knockdownSafetyMirror"] == "severe_human_lof_toxicity_ceiling", f"Expected {tox_g} severe LoF toxicity mirror"
+
+    # - Law 10 Chronic-SoC Gene-Therapy Adoption Trap: F8 / F9 (Hemophilia A/B Roctavian/Hemgenix)
+    for hem_g in ("F8", "F9"):
+        recs = [r for (g, _), r in by_gene_entity.items() if g == hem_g and "hemophilia" in r["disease"].lower()]
+        assert recs and recs[0]["commercialPotential"]["phenomeLaws"]["law10GeneTherapyAdoptionTrap"]["hasAdoptionTrap"], f"Expected {hem_g} chronic-SoC GT adoption trap"
+
+    # - Law 11 Same-Gene Dual-Mechanism / Multi-Organ Opposite-Direction Trap: SERPINA1, SCN5A, ABCC8, KCNJ11, LRP5
+    for dual_g in ("SERPINA1", "SCN5A", "ABCC8", "KCNJ11", "LRP5"):
+        recs = [r for (g, _), r in by_gene_entity.items() if g == dual_g]
+        assert recs and all(r["commercialPotential"]["phenomeLaws"]["law11DualMechanismGeneTrap"]["sameGeneOppositeMechanisms"] for r in recs), f"Expected {dual_g} dual-mechanism trap"
 
     # Exact FASTA stop-codon coverage sanity
     assert codons["totalVerifiedNonsenseSnvs"] >= 60_000

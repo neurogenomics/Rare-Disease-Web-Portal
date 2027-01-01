@@ -519,6 +519,106 @@ class BiologicsEngineTests(unittest.TestCase):
         self.assertEqual(conflict_g["commonDiseasePilot"]["directionalConcordance"], "directional_conflict_opposite_sign")
         self.assertFalse(conflict_g["commonDiseasePilot"]["hasSameOrganBridge"])
 
+    def test_phenome_wide_laws_7_to_12_historical_gold_standards_and_traps(self):
+        hpo_atlas = dict(
+            sevById={
+                "HP:0001397": ("severe", 22.0, "Hepatic steatosis"),
+                "HP:0001892": ("mild", 10.0, "Abnormal bleeding"),
+            },
+            hpoaByDiag={"OMIM:200100": {"HP:0001397"}, "OMIM:612416": {"HP:0001892"}},
+            otByEntity={},
+        )
+        common_gen = dict(
+            genes={
+                "F11": dict(
+                    exwasClinical=[dict(diseaseId="MONDO:0005399", name="venous thromboembolism", score=0.35, dirTrait="protect", oddsRatio=0.65, pExp=-8, cohort="BRaVa")],
+                    l2gClinical=[dict(diseaseId="EFO:1001976", name="cardioembolic stroke", l2g=0.93, score=0.93)],
+                    exwasBiomarker=[], l2gBiomarker=[dict(name="factor XI measurement", l2g=0.92)],
+                ),
+                "SOST": dict(
+                    exwasClinical=[],
+                    l2gClinical=[dict(diseaseId="MONDO:0005068", name="myocardial infarction", l2g=0.61, score=0.61)],
+                    exwasBiomarker=[], l2gBiomarker=[],
+                ),
+                "MTTP": dict(
+                    exwasClinical=[],
+                    l2gClinical=[dict(diseaseId="MONDO:0013209", name="MASLD", l2g=0.59, score=0.59)],
+                    exwasBiomarker=[dict(name="serum alanine aminotransferase amount", dirTrait="risk", score=0.40)],
+                    l2gBiomarker=[],
+                ),
+                "NLRP3": dict(
+                    exwasClinical=[],
+                    l2gClinical=[dict(diseaseId="MONDO:0005010", name="coronary artery disorder", l2g=0.53, score=0.53)],
+                    exwasBiomarker=[dict(name="neutrophil count", dirTrait="protect", score=1.0)],
+                    l2gBiomarker=[],
+                ),
+            }
+        )
+
+        # Law 7 + 8 clean protective mimetic: F11 -> VTE protect + clean KO mirror + fluid surrogate
+        f11 = compute_commercial_and_pilot_potential(
+            gene="F11", entity="MONDO:0020587", disease_name="congenital factor XI deficiency",
+            diagnoses=["OMIM:612416"], ancestors=None, modes=["biallelic_autosomal"], families=["loss of function"],
+            p_lof=0.99, p_gof=0.005, p_dn=0.005,
+            eligible_modalities=["extracellular_mab_antagonist_lytac"], delivery_tier="T1a_Secreted_Extracellular",
+            topo={}, allelic={"nMissense": 10, "nNmd": 20, "nNmdEscape": 0},
+            gn={"loeuf": 1.15, "lof_mu": 1e-6}, enr={"shetPostMean": 0.005, "hpaPlasmaVerified": True, "orphadata": {"onsetWindow": "all_ages"}},
+            cs={}, comp={"tier": "unverified_white_space"}, pathway_neighbors=[],
+            hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+            gene_all_families={"loss of function"}, gene_lof_severity={"hasLofStratum": True, "maxLofProfound": 0, "maxLofSevere": 1},
+        )
+        pl_f11 = f11["phenomeLaws"]
+        self.assertTrue(pl_f11["law7ProtectiveMimetic"]["hasProtectiveMimeticSignal"])
+        self.assertEqual(pl_f11["law8OnTargetSafetyMirror"]["knockdownSafetyMirror"], "clean_human_ko_tolerant")
+        self.assertTrue(pl_f11["law12SurrogateAndScreeningPath"]["hasFluidSurrogatePath"])
+
+        # Law 7 + 8 cross-organ liability radar: SOST -> Myocardial infarction black-box warning; MTTP -> ALT elevation; NLRP3 -> neutropenia
+        sost = compute_commercial_and_pilot_potential(
+            gene="SOST", entity="MONDO:0010001", disease_name="sclerosteosis",
+            diagnoses=[], ancestors=None, modes=["biallelic_autosomal"], families=["loss of function"],
+            p_lof=0.99, p_gof=0.005, p_dn=0.005, eligible_modalities=["extracellular_mab_antagonist_lytac"],
+            delivery_tier="T1a_Secreted_Extracellular", topo={}, allelic={}, gn={"loeuf": 0.9},
+            enr={"shetPostMean": 0.01, "orphadata": {"onsetWindow": "childhood_postnatal"}},
+            cs={}, comp={"tier": "unverified_white_space"}, pathway_neighbors=[],
+            hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+        )
+        self.assertTrue(sost["phenomeLaws"]["law7ProtectiveMimetic"]["isProtectiveExtremePhenotype"])
+        self.assertTrue(any("myocardial infarction" in w.lower() for w in sost["phenomeLaws"]["law8OnTargetSafetyMirror"]["crossOrganLiabilityWarnings"]))
+
+        mttp = compute_commercial_and_pilot_potential(
+            gene="MTTP", entity="MONDO:0010002", disease_name="abetalipoproteinemia",
+            diagnoses=["OMIM:200100"], ancestors=None, modes=["biallelic_autosomal"], families=["loss of function"],
+            p_lof=0.99, p_gof=0.005, p_dn=0.005, eligible_modalities=["single_aav_gene_addition"],
+            delivery_tier="T2a_Intracellular_Liver", topo={}, allelic={}, gn={"loeuf": 0.40},
+            enr={"shetPostMean": 0.09, "orphadata": {"onsetWindow": "infancy_postnatal"}},
+            cs={}, comp={"tier": "unverified_white_space"}, pathway_neighbors=[],
+            hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+            gene_lof_severity={"hasLofStratum": True, "maxLofProfound": 1, "maxLofSevere": 6},
+        )
+        self.assertEqual(mttp["phenomeLaws"]["law8OnTargetSafetyMirror"]["knockdownSafetyMirror"], "severe_human_lof_toxicity_ceiling")
+        self.assertTrue(any("alanine aminotransferase" in w.lower() for w in mttp["phenomeLaws"]["law8OnTargetSafetyMirror"]["crossOrganLiabilityWarnings"]))
+
+        # Law 10 Chronic-SoC GT adoption trap (F8 Roctavian) & Law 11 dual-mechanism gene trap (SERPINA1 / SCN5A)
+        f8 = compute_commercial_and_pilot_potential(
+            gene="F8", entity="MONDO:0010602", disease_name="hemophilia A",
+            diagnoses=[], ancestors=None, modes=["hemizygous"], families=["loss of function"],
+            p_lof=0.99, p_gof=0.005, p_dn=0.005, eligible_modalities=["single_aav_gene_addition"],
+            delivery_tier="T2a_Intracellular_Liver", topo={}, allelic={}, gn={"loeuf": 0.3},
+            enr={"orphadata": {"onsetWindow": "infancy_postnatal"}}, cs={}, comp={"tier": "occupied_approved_exact"},
+            pathway_neighbors=[], hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+        )
+        self.assertTrue(f8["phenomeLaws"]["law10GeneTherapyAdoptionTrap"]["hasAdoptionTrap"])
+
+        serp = compute_commercial_and_pilot_potential(
+            gene="SERPINA1", entity="MONDO:0013282", disease_name="alpha 1-antitrypsin deficiency",
+            diagnoses=[], ancestors=None, modes=["biallelic_autosomal"], families=["loss of function"],
+            p_lof=0.95, p_gof=0.03, p_dn=0.02, eligible_modalities=["hepatic_galnac_sirna_lnp_ko"],
+            delivery_tier="T2a_Intracellular_Liver", topo={}, allelic={}, gn={"loeuf": 0.9},
+            enr={"orphadata": {"onsetWindow": "adolescent_or_adult"}}, cs={}, comp={"tier": "occupied_clinical_biologic_exact"},
+            pathway_neighbors=[], hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
+        )
+        self.assertTrue(serp["phenomeLaws"]["law11DualMechanismGeneTrap"]["sameGeneOppositeMechanisms"])
+
 
 if __name__ == "__main__":
     unittest.main()

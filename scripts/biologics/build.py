@@ -394,7 +394,33 @@ def build(check_lock: bool = True) -> dict:
     pilot_arch_counts = Counter()
     pilot_direction_counts = Counter()
     commercial_coverage_counts = Counter()
+    phenome_law_counts = Counter()
+    phenome_safety_mirror_counts = Counter()
+    phenome_payer_ti_counts = Counter()
+    phenome_gt_adopt_counts = Counter()
+    phenome_screen_counts = Counter()
     ent_names = build_entity_names(ds)
+
+    # Pre-compute genome-wide per-gene mechanism families & worst Mendelian LoF HPO severity (for Laws 8 & 11)
+    gene_all_families: dict[str, set[str]] = defaultdict(set)
+    gene_lof_severity: dict[str, dict] = {}
+    sev_by_id = hpo_atlas.get("sevById") or {}
+    hpoa_by_diag = hpo_atlas.get("hpoaByDiag") or {}
+    ot_by_ent = hpo_atlas.get("otByEntity") or {}
+    for (g, ent), p in prog_pairs.items():
+        gene_all_families[g].update(p["families"])
+        if p["families"] & {"loss of function", "haploinsufficiency"}:
+            hpos = set()
+            for d_id in p["diagnoses"]:
+                if d_id in hpoa_by_diag:
+                    hpos |= hpoa_by_diag[d_id]
+            if not hpos and ent in ot_by_ent:
+                hpos |= set(ot_by_ent[ent])
+            n_prof = sum(1 for h in hpos if h in sev_by_id and sev_by_id[h][0] == "profound")
+            n_sev = sum(1 for h in hpos if h in sev_by_id and sev_by_id[h][0] == "severe")
+            cur_s = gene_lof_severity.setdefault(g, dict(hasLofStratum=True, maxLofProfound=0, maxLofSevere=0))
+            cur_s["maxLofProfound"] = max(cur_s["maxLofProfound"], n_prof)
+            cur_s["maxLofSevere"] = max(cur_s["maxLofSevere"], n_sev)
 
     # Pre-score all non-G2P pairs in a single vectorized batch (100x faster than per-row predict_proba)
     unseen_keys = []
@@ -572,7 +598,24 @@ def build(check_lock: bool = True) -> dict:
             topo=tp, allelic=allelic_block, gn=gn, enr=enr, cs=cs, comp=comp_rec,
             pathway_neighbors=pw_neighbors, hpo_atlas=hpo_atlas,
             common_gen=common_gen, cp_partners=cp_partners.get(g, []),
+            gene_all_families=gene_all_families.get(g),
+            gene_lof_severity=gene_lof_severity.get(g),
         )
+        plaws = comm_pilot.get("phenomeLaws") or {}
+        if plaws.get("law7ProtectiveMimetic", {}).get("hasProtectiveMimeticSignal"):
+            phenome_law_counts["protectiveMimeticSignal"] += 1
+        if plaws.get("law8OnTargetSafetyMirror", {}).get("hasCrossOrganLiabilityWarning"):
+            phenome_law_counts["crossOrganLiabilityWarning"] += 1
+        if plaws.get("law10GeneTherapyAdoptionTrap", {}).get("hasAdoptionTrap"):
+            phenome_law_counts["geneTherapyChronicSocTrap"] += 1
+        if plaws.get("law11DualMechanismGeneTrap", {}).get("sameGeneOppositeMechanisms"):
+            phenome_law_counts["sameGeneDualMechanismTrap"] += 1
+        if plaws.get("law12SurrogateAndScreeningPath", {}).get("hasFluidSurrogatePath"):
+            phenome_law_counts["hasFluidSurrogatePath"] += 1
+        phenome_safety_mirror_counts[plaws.get("law8OnTargetSafetyMirror", {}).get("knockdownSafetyMirror", "")] += 1
+        phenome_payer_ti_counts[plaws.get("law9PayerAndTiCompression", {}).get("status", "")] += 1
+        phenome_gt_adopt_counts[plaws.get("law10GeneTherapyAdoptionTrap", {}).get("status", "")] += 1
+        phenome_screen_counts[plaws.get("law12SurrogateAndScreeningPath", {}).get("presymptomaticWindowPath", "")] += 1
         commercial_archetype_counts[comm_pilot["commercialArchetype"]] += 1
         commercial_scale_counts[comm_pilot["patientPopulation"]["commercialScaleTier"]] += 1
         commercial_qaly_counts[comm_pilot["healthSystemBurden"]["qalyHorizonTier"]] += 1
@@ -755,6 +798,7 @@ def build(check_lock: bool = True) -> dict:
             cp_pop = cp_blk.get("patientPopulation") or {}
             cp_bur = cp_blk.get("healthSystemBurden") or {}
             cp_pil = cp_blk.get("commonDiseasePilot") or {}
+            cp_law = cp_blk.get("phenomeLaws") or {}
             index_rows.append([
                 r["id"], r["gene"], r["entity"], r["disease"],
                 r["families"], r["posteriors"]["lof"], r["posteriors"]["gof"], r["posteriors"]["dn"],
@@ -792,6 +836,13 @@ def build(check_lock: bool = True) -> dict:
                 cp_pil.get("directionalConcordance", ""),
                 cp_pil.get("leadCommonDisease", ""),
                 cp_pil.get("leadCommonDevMktPatientsM", 0.0),
+                bool(cp_law.get("law7ProtectiveMimetic", {}).get("hasProtectiveMimeticSignal")),
+                cp_law.get("law8OnTargetSafetyMirror", {}).get("knockdownSafetyMirror", ""),
+                bool(cp_law.get("law8OnTargetSafetyMirror", {}).get("hasCrossOrganLiabilityWarning")),
+                cp_law.get("law9PayerAndTiCompression", {}).get("status", ""),
+                bool(cp_law.get("law10GeneTherapyAdoptionTrap", {}).get("hasAdoptionTrap")),
+                bool(cp_law.get("law11DualMechanismGeneTrap", {}).get("sameGeneOppositeMechanisms")),
+                cp_law.get("law12SurrogateAndScreeningPath", {}).get("presymptomaticWindowPath", ""),
             ])
         if i % 40 == 39 or i + 1 == len(sorted_genes):
             shard_hashes[shard_name] = save(folder, shard_name, bucket)
@@ -854,6 +905,13 @@ def build(check_lock: bool = True) -> dict:
             geneticBridgeTiers=dict(pilot_bridge_counts),
             pilotArchitectures=dict(pilot_arch_counts),
             directionalConcordance=dict(pilot_direction_counts),
+            phenomeLaws=dict(
+                flags=dict(phenome_law_counts),
+                knockdownSafetyMirrors=dict(phenome_safety_mirror_counts),
+                payerAndTiCompression=dict(phenome_payer_ti_counts),
+                geneTherapyAdoption=dict(phenome_gt_adopt_counts),
+                presymptomaticScreening=dict(phenome_screen_counts),
+            ),
             commonGeneticsProvenance=common_gen.get("provenance") or {},
         ),
         voiBottlenecks=dict(voi_counts),
@@ -871,7 +929,7 @@ def build(check_lock: bool = True) -> dict:
     }
 
     manifest = dict(
-        schemaVersion="1.4.0",
+        schemaVersion="1.5.0",
         version=version,
         mechanismsBaseline=mech_manifest["version"],
         inputs=input_hashes,
@@ -898,6 +956,10 @@ def build(check_lock: bool = True) -> dict:
             rareToCommonFlagshipStrata=int(commercial_archetype_counts.get("A1_Rare_to_Common_Flagship", 0)),
             ultraRareCommonPilotStrata=int(commercial_archetype_counts.get("A3_UltraRare_Common_Pilot_Play", 0)),
             highUnderdiagnosisUpsideStrata=int(commercial_coverage_counts.get("highUnderdiagnosisUpsideAD", 0)),
+            protectiveMimeticStrata=int(phenome_law_counts.get("protectiveMimeticSignal", 0)),
+            crossOrganLiabilityWarningStrata=int(phenome_law_counts.get("crossOrganLiabilityWarning", 0)),
+            sameGeneDualMechanismStrata=int(phenome_law_counts.get("sameGeneDualMechanismTrap", 0)),
+            geneTherapyChronicSocTrapStrata=int(phenome_law_counts.get("geneTherapyChronicSocTrap", 0)),
         ),
         hashes=hashes,
         shards=shard_hashes,

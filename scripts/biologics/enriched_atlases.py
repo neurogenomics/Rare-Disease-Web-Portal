@@ -636,9 +636,10 @@ def resolve_stratum_orphadata(gene: str, diagnoses: list[str] | set[str], orpha:
     ]
     prev_cls, prev_geo, prev_gene_cnt = "", "", 0
     if prevs:
-        # Prefer gene-specific disorders over giant multi-gene umbrellas when both exist at exact tier
-        specific = [x for x in prevs if x[3] <= 2]
-        pool = specific if specific else prevs
+        # Prefer gene-specific disorders with a KNOWN prevalence (>0) over giant multi-gene umbrellas
+        specific = [x for x in prevs if x[3] <= 2 and x[0] > 0]
+        known_all = [x for x in prevs if x[0] > 0]
+        pool = specific if specific else (known_all if known_all else prevs)
         pool.sort(reverse=True)
         _, prev_cls, prev_geo, prev_gene_cnt = pool[0]
 
