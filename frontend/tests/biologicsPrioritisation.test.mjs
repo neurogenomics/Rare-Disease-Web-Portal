@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 
 import {
     filterBiologicsRows,
+    filterProtectiveKoRows,
     parseIndexRows,
     summarizeByModality,
     toBiologicsCsv,
+    toProtectiveKoCsv,
 } from '../src/lib/biologicsPrioritisation.js';
 
 const SAMPLE_RAW = [
@@ -118,4 +120,39 @@ test('summarizeByModality and toBiologicsCsv preserve counts and scoped columns'
     assert.match(csv, /commercial_archetype,commercial_scale_tier,addressable_dev_mkt_mid,underdiagnosis_status,qaly_horizon_tier/);
     assert.match(csv, /has_protective_mimetic,knockdown_safety_mirror,has_cross_organ_liability,payer_ti_status/);
     assert.match(csv, /CTSF,MONDO:0014000/);
+});
+
+test('filterProtectiveKoRows and toProtectiveKoCsv filter whole-genome protective KOs accurately', () => {
+    const samplePk = [
+        {
+            gene: 'ANGPTL8', locus: 'chr19:11,237,502-11,245,478', approvedName: 'angiopoietin like 8',
+            pkArchetype: 'PK1_WhiteSpace_Clean_Biologic_BenignKO', evidenceTier: 'Tier2_Surrogate_Biomarker_Protective_KO',
+            primaryDomain: 'cardiometabolic_lipids', primaryDomainLabel: 'Cardiometabolic Lipids & ASCVD',
+            leadTrait: 'Triglycerides (lower)', leadScore: 1.0, leadPValueExponent: -42, leadEffect: 'beta=-0.017',
+            ptvSupported: true, cohortCount: 5, hasConcordantGwasL2g: true, inMendelianCensus: false,
+            safetyVerdict: 'Clean_Benign_Human_KO', gnomadLoeuf: 1.75, shetPostMean: 0.002,
+            crisprCoreEssential: false, mouseKoHomLethal: false, artifacts: { anyArtifactFlag: false },
+            primaryInhibitorModality: 'hepatic_galnac_sirna_or_lnp_crispr', biologicEligible: true,
+            competitionStatus: 'Strict_White_Space', strictWhiteSpace: true, payerTier: 'P2_Mass_Biologic_CVOT',
+            biomarkerAssays: [], leadPrograms: [],
+        },
+        {
+            gene: 'VWA7', locus: 'chr6:31,765,590-31,777,328', approvedName: 'von Willebrand factor A domain containing 7',
+            pkArchetype: 'PK5_Blocked_Toxicity_or_Artifact', evidenceTier: 'Tier1_Convergent_Clinical_and_Surrogate',
+            primaryDomain: 'immune_inflammation', primaryDomainLabel: 'Autoimmune & Systemic Inflammation',
+            leadTrait: 'celiac disease', leadScore: 0.74, leadPValueExponent: -14, leadEffect: 'OR=0.45',
+            ptvSupported: true, cohortCount: 1, hasConcordantGwasL2g: false, inMendelianCensus: false,
+            safetyVerdict: 'Artifact_or_LD_Shadow_Exclude', gnomadLoeuf: 1.2, shetPostMean: 0.003,
+            crisprCoreEssential: false, mouseKoHomLethal: false, artifacts: { anyArtifactFlag: true },
+            primaryInhibitorModality: 'mab_antagonist_secreted', biologicEligible: true,
+            competitionStatus: 'Strict_White_Space', strictWhiteSpace: true, payerTier: 'P1_Specialty_HighPrice_Biologic',
+            biomarkerAssays: [], leadPrograms: [],
+        },
+    ];
+    assert.equal(filterProtectiveKoRows(samplePk, { excludeArtifacts: true }).length, 1);
+    assert.equal(filterProtectiveKoRows(samplePk, { archetype: 'PK1_WhiteSpace_Clean_Biologic_BenignKO', biologicOnly: true, ptvOnly: true })[0].gene, 'ANGPTL8');
+    assert.equal(filterProtectiveKoRows(samplePk, { q: 'celiac' })[0].gene, 'VWA7');
+    const pkCsv = toProtectiveKoCsv(samplePk);
+    assert.match(pkCsv, /gene,locus,pk_archetype,evidence_tier,primary_domain,lead_trait/);
+    assert.match(pkCsv, /ANGPTL8,/);
 });

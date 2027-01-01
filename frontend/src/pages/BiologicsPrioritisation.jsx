@@ -15,11 +15,17 @@ import {
     ONSET_WINDOW_LABELS,
     PAYER_TI_LABELS,
     PILOT_ARCHITECTURE_LABELS,
+    PK_ARCHETYPE_LABELS,
+    PK_COMPETITION_LABELS,
+    PK_MODALITY_LABELS,
+    PK_SAFETY_LABELS,
     SAFETY_MIRROR_LABELS,
     filterBiologicsRows,
+    filterProtectiveKoRows,
     parseIndexRows,
     summarizeByModality,
     toBiologicsCsv,
+    toProtectiveKoCsv,
 } from '../lib/biologicsPrioritisation';
 import '../styles/priorityCensus.css';
 
@@ -346,7 +352,104 @@ function StratumDetail({ detail, classMap }) {
     );
 }
 
-function ExplorerBody({ manifest, rows, codons, validation }) {
+function ProtectiveKoDetail({ rec }) {
+    const ep = rec.expressionProfile || {};
+    const art = rec.artifacts || {};
+    return (
+        <div>
+            <h2>{rec.gene} · {rec.leadTrait}</h2>
+            <p>
+                {rec.approvedName} ({rec.locus}) · <strong>{PK_ARCHETYPE_LABELS[rec.pkArchetype] || rec.pkArchetype}</strong>
+            </p>
+            <p>
+                <strong>Evidence Tier:</strong> {rec.evidenceTier} · <strong>Domain:</strong> {rec.primaryDomainLabel}
+                {' · '}Score {rec.leadScore} (p ≈ 1e{rec.leadPValueExponent}{rec.leadEffect ? `, ${rec.leadEffect}` : ''})
+                {' · '}PTV mask: {rec.ptvSupported ? 'Yes' : 'Missense/combined only'} · Cohorts: {num(rec.cohortCount)} ({(rec.protectiveProjects || []).join(', ') || 'unspecified'})
+            </p>
+            <p>
+                <strong>Inhibitor / Knockdown Modality:</strong>{' '}
+                {PK_MODALITY_LABELS[rec.primaryInhibitorModality] || rec.primaryInhibitorModality}
+                {' · '}All eligible: {(rec.eligibleInhibitorModalities || []).map((m) => PK_MODALITY_LABELS[m] || m).join(' · ')}
+            </p>
+            <p><strong>Biophysical Routing Rationale:</strong> {rec.modalityRationale}</p>
+            <p>
+                <strong>Human/Mouse/CRISPR Safety Mirror (Law 8):</strong>{' '}
+                {PK_SAFETY_LABELS[rec.safetyVerdict] || rec.safetyVerdict}
+                {' · '}In Mendelian census: {rec.inMendelianCensus ? `Yes (${(rec.mendelianFamilies || []).join(', ') || 'mapped'})` : 'No (benign-KO genome outside rare catalog)'}
+                {' · '}LOEUF={rec.gnomadLoeuf ?? '—'} · s_het={rec.shetPostMean ?? '—'} · CRISPR essential={rec.crisprCoreEssential ? 'Yes' : 'No'} · Mouse Hom-KO lethal={rec.mouseKoHomLethal ? 'Yes' : 'No'}
+                {rec.mouseProteinIdentityPct != null ? ` · Mouse identity=${rec.mouseProteinIdentityPct}%` : ''}
+            </p>
+            {!!art.reasons?.length && (
+                <section>
+                    <h3>Artifact &amp; Confounder Exclusions Triggered</h3>
+                    <ul>
+                        {art.reasons.map((reason, idx) => <li key={idx}><strong>Excluded:</strong> {reason}</li>)}
+                    </ul>
+                </section>
+            )}
+            {!!rec.severeSafetyWarnings?.length && (
+                <section>
+                    <h3>Severe On-Target Toxicity Warnings</h3>
+                    <ul>
+                        {rec.severeSafetyWarnings.map((w, idx) => <li key={idx}><strong>Block:</strong> {w}</li>)}
+                    </ul>
+                </section>
+            )}
+            {!!rec.moderateSafetyWarnings?.length && (
+                <section>
+                    <h3>Moderate Safety / Pleiotropy Monitoring</h3>
+                    <ul>
+                        {rec.moderateSafetyWarnings.map((w, idx) => <li key={idx}>{w}</li>)}
+                    </ul>
+                </section>
+            )}
+            <section>
+                <h3>Protective ExWAS &amp; Fine-Mapped Common GWAS L2G Evidence</h3>
+                {!!rec.clinicalProtectHits?.length && (
+                    <p>
+                        <strong>Clinical protective ExWAS:</strong>{' '}
+                        {rec.clinicalProtectHits.map((h) => `${h.disease} (score=${h.score}, 1e${h.pValueExponent}${h.oddsRatio != null ? `, OR=${h.oddsRatio}` : h.beta != null ? `, beta=${h.beta}` : ''})`).join(' · ')}
+                    </p>
+                )}
+                {!!rec.surrogateProtectHits?.length && (
+                    <p>
+                        <strong>Validated surrogate biomarker ExWAS:</strong>{' '}
+                        {rec.surrogateProtectHits.map((h) => `${h.trait} (score=${h.score}, 1e${h.pValueExponent}, beta=${h.beta})`).join(' · ')}
+                    </p>
+                )}
+                {!!rec.concordantGwasL2g?.length && (
+                    <p>
+                        <strong>Concordant common GWAS L2G ≥ 0.50:</strong>{' '}
+                        {rec.concordantGwasL2g.map((h) => `${h.disease} (L2G=${h.l2gScore})`).join(' · ')}
+                    </p>
+                )}
+            </section>
+            <section>
+                <h3>2026 Multi-Registry Competition &amp; Commercial Profile</h3>
+                <p>
+                    <strong>Competition status:</strong> {PK_COMPETITION_LABELS[rec.competitionStatus] || rec.competitionStatus}
+                    {' · '}OT 26.12 approved/active: {num(rec.otApprovedCount)}/{num(rec.otActiveClinicalCount)}
+                    {' · '}CT.gov v2 active/total: {num(rec.ctgovActiveCount)}/{num(rec.ctgovTotalCount)}
+                    {' · '}EPMC patents: {num(rec.epmcPatentHits)}
+                </p>
+                {!!rec.leadPrograms?.length && (
+                    <p><strong>Lead clinical/approved programs:</strong> {rec.leadPrograms.join(' · ')}</p>
+                )}
+                <p>
+                    <strong>Commercial / Law 9 Payer Tier:</strong> {rec.payerTier} · {rec.marketAnchor}
+                    {rec.biomarkerAssays?.length ? ` · Target-engagement assays: ${rec.biomarkerAssays.join(', ')}` : ''}
+                </p>
+                <p>
+                    <strong>Expression &amp; Topology:</strong> GTEx liver {ep.gtexLiverTpm ?? '—'} TPM · HPA liver {ep.hpaLiverNtpm ?? '—'} nTPM · HPA hepatocyte {ep.scHepatocyteNcpm ?? '—'} nCPM
+                    {ep.hpaTopEnrichedTissue ? ` · Top HPA tissue: ${ep.hpaTopEnrichedTissue}` : ''}
+                    {ep.uniprotEcdAa ? ` · ECD ${ep.uniprotEcdAa} aa` : ''}
+                </p>
+            </section>
+        </div>
+    );
+}
+
+function ExplorerBody({ manifest, rows, codons, validation, protectiveKo }) {
     const [params, setParams] = useSearchParams();
     const tab = params.get('tab') || 'strata';
     const q = params.get('q') || '';
@@ -375,6 +478,37 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
     const clearFdaOddOnly = params.get('nofda') === '1';
     const dmsAssayOnly = params.get('dms') === '1';
     const paralogOnly = params.get('paralog') === '1';
+    // Protective-KO tab filters
+    const pkQ = params.get('pkq') || '';
+    const pkArch = params.get('pkarch') || '';
+    const pkSafety = params.get('pksaf') || '';
+    const pkMod = params.get('pkmod') || '';
+    const pkDomain = params.get('pkdom') || '';
+    const pkComp = params.get('pkcomp') || '';
+    const pkWsOnly = params.get('pkws') === '1';
+    const pkNonMendOnly = params.get('pknm') === '1';
+    const pkPtvOnly = params.get('pkptv') === '1';
+    const pkBioOnly = params.get('pkbio') === '1';
+    const pkNoArt = params.get('pknoart') === '1';
+
+    const pkRows = useMemo(() => protectiveKo?.genes || [], [protectiveKo]);
+    const pkFiltered = useMemo(
+        () => filterProtectiveKoRows(pkRows, {
+            q: pkQ, archetype: pkArch, safety: pkSafety, modality: pkMod, domain: pkDomain,
+            competition: pkComp, whiteSpaceOnly: pkWsOnly, nonMendelianOnly: pkNonMendOnly,
+            ptvOnly: pkPtvOnly, biologicOnly: pkBioOnly, excludeArtifacts: pkNoArt,
+        }),
+        [pkRows, pkQ, pkArch, pkSafety, pkMod, pkDomain, pkComp, pkWsOnly, pkNonMendOnly, pkPtvOnly, pkBioOnly, pkNoArt]
+    );
+    const pkPage = Math.min(
+        Math.max(0, Math.trunc(Number(params.get('pkpage')) || 0)),
+        Math.max(0, Math.ceil(pkFiltered.length / PAGE_SIZE) - 1)
+    );
+    const pkSelected = pkFiltered.find((r) => r.gene === params.get('pkgene')) || pkFiltered[0] || null;
+    const pkDomains = useMemo(
+        () => [...new Map(pkRows.map((r) => [r.primaryDomain, r.primaryDomainLabel])).entries()].sort((a, b) => a[1].localeCompare(b[1])),
+        [pkRows]
+    );
 
     const classMap = useMemo(
         () => new Map((manifest.biologicClasses || []).map((c) => [c.id, c])),
@@ -436,12 +570,14 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                     [manifest.counts.genes, 'Mendelian genes'],
                     [cv.all?.['dominant negative']?.auroc?.toFixed(3) || '—', 'Zero-leakage DN AUROC'],
                     [num(codons.totalVerifiedNonsenseSnvs), 'FASTA-verified PTC SNVs'],
+                    ...(protectiveKo?.summary ? [[`${num(protectiveKo.summary.totalCandidateGenes)} (${protectiveKo.summary.nonMendelianSharePct}% non-Mendelian)`, 'Whole-genome protective-KO genes']] : []),
                 ].map(([v, label]) => <div key={label}><b>{typeof v === 'number' ? num(v) : v}</b>{label}</div>)}
             </div>
 
             <div className="pc-line">
                 {[
                     ['strata', 'Biologic Matrix & Strata'],
+                    ['protective', `Whole-Genome Protective Knockouts (${num(pkRows.length)})`],
                     ['codons', 'Cross-Disease PTC Codon Platforms'],
                     ['validation', 'Zero-Leakage CV & 72-Therapy Audit'],
                 ].map(([k, label]) => (
@@ -608,6 +744,110 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                 </>
             )}
 
+            {tab === 'protective' && (
+                <section>
+                    <h2>Whole-Genome Benign-Knockout &amp; Protective-ExWAS Discovery Engine (~20,000 GRCh38 Genes)</h2>
+                    <p>
+                        Closes the Mendelian-only blind spot by scanning all ~20,000 human protein-coding genes in Open Targets 26.12
+                        aggregated ExWAS + fine-mapped L2G (zero raw SNP GWAS summary stats), scrubbing upstream sign-inversion,
+                        NMR-to-neoplasm, bioelectrical-impedance, and synonymous-mask bugs, and auditing every target through
+                        Law 8 human/mouse/CRISPR safety, LD-hitchhiker/cis-assay/RBC/CHIP guards, inhibitor modality routing, and
+                        2026 ClinicalTrials.gov v2 + Open Targets competition.
+                    </p>
+                    {protectiveKo?.summary && (
+                        <div className="pc-stats">
+                            <div><b>{num(protectiveKo.summary.archetypes?.PK1_WhiteSpace_Clean_Biologic_BenignKO || 0)}</b>PK1 White-Space Biologic / GalNAc-siRNA</div>
+                            <div><b>{num(protectiveKo.summary.archetypes?.PK2_WhiteSpace_Clean_SmallMol_BenignKO || 0)}</b>PK2 White-Space Small-Mol / PROTAC</div>
+                            <div><b>{num(protectiveKo.summary.archetypes?.PK3_Clinical_GoldStandard_Validated || 0)}</b>PK3 Clinical Gold Standards</div>
+                            <div><b>{num(protectiveKo.summary.archetypes?.PK5_Blocked_Toxicity_or_Artifact || 0)}</b>PK5 Blocked (Toxicity / Artifact)</div>
+                        </div>
+                    )}
+                    <div className="pc-filters">
+                        <label>Gene, trait or drug<input type="search" value={pkQ} onChange={(e) => update({ pkq: e.target.value, pkgene: '', pkpage: '' })} /></label>
+                        <label>Strategic archetype
+                            <select value={pkArch} onChange={(e) => update({ pkarch: e.target.value, pkgene: '', pkpage: '' })}>
+                                <option value="">All 5 protective-KO archetypes</option>
+                                {Object.entries(PK_ARCHETYPE_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>Inhibitor modality
+                            <select value={pkMod} onChange={(e) => update({ pkmod: e.target.value, pkgene: '', pkpage: '' })}>
+                                <option value="">All inhibitor modalities</option>
+                                {Object.entries(PK_MODALITY_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>Safety verdict (Law 8)
+                            <select value={pkSafety} onChange={(e) => update({ pksaf: e.target.value, pkgene: '', pkpage: '' })}>
+                                <option value="">All safety verdicts</option>
+                                {Object.entries(PK_SAFETY_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>Disease domain
+                            <select value={pkDomain} onChange={(e) => update({ pkdom: e.target.value, pkgene: '', pkpage: '' })}>
+                                <option value="">All domains</option>
+                                {pkDomains.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>2026 Competition status
+                            <select value={pkComp} onChange={(e) => update({ pkcomp: e.target.value, pkgene: '', pkpage: '' })}>
+                                <option value="">All competition tiers</option>
+                                {Object.entries(PK_COMPETITION_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={pkWsOnly} onChange={(e) => update({ pkws: e.target.checked ? '1' : '', pkgene: '', pkpage: '' })} />
+                            {' '}Strict white space only
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={pkNonMendOnly} onChange={(e) => update({ pknm: e.target.checked ? '1' : '', pkgene: '', pkpage: '' })} />
+                            {' '}Non-Mendelian genome only (missed by rare catalogs)
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={pkBioOnly} onChange={(e) => update({ pkbio: e.target.checked ? '1' : '', pkgene: '', pkpage: '' })} />
+                            {' '}Biologic / GalNAc-siRNA eligible only
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={pkPtvOnly} onChange={(e) => update({ pkptv: e.target.checked ? '1' : '', pkgene: '', pkpage: '' })} />
+                            {' '}Strict PTV / pLoF mask supported
+                        </label>
+                        <label>
+                            <input type="checkbox" checked={pkNoArt} onChange={(e) => update({ pknoart: e.target.checked ? '1' : '', pkgene: '', pkpage: '' })} />
+                            {' '}Hide LD / cis-assay / RBC / CHIP artifacts
+                        </label>
+                    </div>
+                    <div className="pc-line">
+                        <span>{num(pkFiltered.length)} matching protective-KO genes</span>
+                        <button onClick={() => setParams({ tab: 'protective' })}>Clear filters</button>
+                        <button disabled={!pkFiltered.length} onClick={() => downloadCsv('whole-genome-protective-knockouts.csv', toProtectiveKoCsv(pkFiltered))}>Export CSV</button>
+                        <button disabled={!pkFiltered.length} onClick={() => downloadData('whole-genome-protective-knockouts.json', { version: manifest.version, genes: pkFiltered })}>Export JSON</button>
+                    </div>
+                    <div className="pc-panels">
+                        <aside>
+                            {pkFiltered.slice(pkPage * PAGE_SIZE, (pkPage + 1) * PAGE_SIZE).map((r) => (
+                                <button key={r.gene} aria-pressed={r.gene === pkSelected?.gene} onClick={() => update({ tab: 'protective', pkgene: r.gene, pkpage: pkPage })}>
+                                    <strong>{r.gene}</strong> · {r.leadTrait}
+                                    <small>
+                                        {r.pkArchetype.slice(0, 3)} · {PK_MODALITY_LABELS[r.primaryInhibitorModality] || r.primaryInhibitorModality} · 1e{r.leadPValueExponent} · {r.strictWhiteSpace ? 'White space' : r.competitionStatus.replaceAll('_', ' ')}
+                                    </small>
+                                </button>
+                            ))}
+                            <div className="pc-line">
+                                <button disabled={!pkPage} onClick={() => update({ tab: 'protective', pkpage: pkPage - 1 })}>Previous</button>
+                                <span>{pkFiltered.length ? pkPage + 1 : 0} / {Math.ceil(pkFiltered.length / PAGE_SIZE)}</span>
+                                <button disabled={(pkPage + 1) * PAGE_SIZE >= pkFiltered.length} onClick={() => update({ tab: 'protective', pkpage: pkPage + 1 })}>Next</button>
+                            </div>
+                        </aside>
+                        <article>
+                            {pkSelected ? (
+                                <ProtectiveKoDetail rec={pkSelected} />
+                            ) : (
+                                <p>No matching whole-genome protective-KO genes.</p>
+                            )}
+                        </article>
+                    </div>
+                </section>
+            )}
+
             {tab === 'codons' && (
                 <section>
                     <h2>Cross-Disease PTC Stop-Codon Platform Cohorts ({num(codons.totalVerifiedNonsenseSnvs)} SNVs)</h2>
@@ -716,6 +956,19 @@ function ExplorerBody({ manifest, rows, codons, validation }) {
                             </ul>
                         </>
                     )}
+                    {validation.protectiveKoSummary && (
+                        <>
+                            <h3>Whole-Genome Protective-KO Discovery Audit (~20,000 Protein-Coding Genes)</h3>
+                            <ul>
+                                <li>Extracted clean protective-KO candidate genes: {num(validation.protectiveKoSummary.totalCandidateGenes)} ({validation.protectiveKoSummary.nonMendelianSharePct}% outside Mendelian census)</li>
+                                <li>Clean Benign Human KOs: {num(validation.protectiveKoSummary.cleanBenignKoCount)} ({validation.protectiveKoSummary.cleanBenignNonMendelianSharePct}% outside Mendelian census)</li>
+                                <li>Upstream OT 26.12 bugs scrubbed: {num(validation.protectiveKoSummary.upstreamScrubbedArtifacts?.counts?.ageAtDiagnosisSignInversion)} Age-diagnosed sign inversions · {num(validation.protectiveKoSummary.upstreamScrubbedArtifacts?.counts?.bioelectricalImpedanceMappedToSkeletal)} bioelectrical-impedance skeletal mis-maps · {num(validation.protectiveKoSummary.upstreamScrubbedArtifacts?.counts?.nmrLipidMappedToNeoplasm)} NMR-to-neoplasm mis-maps · {num(validation.protectiveKoSummary.upstreamScrubbedArtifacts?.counts?.synonymousNegativeControlMask)} synonymous negative-control masks</li>
+                                {Object.entries(validation.protectiveKoSummary.archetypes || {}).map(([k, v]) => (
+                                    <li key={k}><strong>{PK_ARCHETYPE_LABELS[k] || k}:</strong> {num(v)} genes</li>
+                                ))}
+                            </ul>
+                        </>
+                    )}
                     <p><strong>GWAS Governance:</strong> {manifest.gwasGovernance?.policy}</p>
                 </section>
             )}
@@ -732,13 +985,16 @@ export default function BiologicsPrioritisation() {
         fetch(ROOT + 'manifest.json', { signal: c.signal })
             .then((r) => { if (!r.ok) throw new Error('Missing release'); return r.json(); })
             .then(async (manifest) => {
-                const [rawRows, codons, validation] = await Promise.all([
+                const [rawRows, codons, validation, protectiveKo] = await Promise.all([
                     readRelease(manifest, 'index.json', c.signal, ROOT),
                     readRelease(manifest, 'codons.json', c.signal, ROOT),
                     readRelease(manifest, 'validation.json', c.signal, ROOT),
+                    manifest.hashes?.['protective_ko.json']
+                        ? readRelease(manifest, 'protective_ko.json', c.signal, ROOT)
+                        : Promise.resolve(null),
                 ]);
                 const rows = parseIndexRows(rawRows);
-                if (!c.signal.aborted) setState({ manifest, rows, codons, validation });
+                if (!c.signal.aborted) setState({ manifest, rows, codons, validation, protectiveKo });
             })
             .catch(() => { if (!c.signal.aborted) setState(false); });
         return () => c.abort();

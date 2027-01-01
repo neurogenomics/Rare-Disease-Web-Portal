@@ -261,6 +261,22 @@ def load_hpa_secretome_and_brain(path: Path) -> dict[str, dict]:
                         return None
 
                 ms_v, im_v = _num(ms_s), _num(im_s)
+                enr_str = (row.get("RNA tissue specific nTPM") or "").strip()
+                liv_ntpm = None
+                top_tissue = ""
+                top_val = -1.0
+                if enr_str:
+                    for part in enr_str.split(";"):
+                        if ":" in part:
+                            tname, tval_s = part.split(":", 1)
+                            tname = tname.strip()
+                            tv = _num(tval_s.strip())
+                            if tv is not None:
+                                if tname.lower() == "liver":
+                                    liv_ntpm = tv
+                                if tv > top_val:
+                                    top_val = tv
+                                    top_tissue = f"{tname}: {tv:g} nTPM"
                 out[g] = dict(
                     hpaSecretomeLoc=sec_loc,
                     hpaSecretedToBlood=("Secreted to blood" in sec_loc),
@@ -271,6 +287,9 @@ def load_hpa_secretome_and_brain(path: Path) -> dict[str, dict]:
                     hpaBrainSpec=(row.get("RNA brain regional specificity") or "").strip(),
                     hpaSnBrainSpec=(row.get("RNA single nuclei brain specificity") or "").strip(),
                     hpaSubcellMain=(row.get("Subcellular main location") or "").strip(),
+                    hpaTissueSpec=(row.get("RNA tissue specificity") or "").strip(),
+                    hpaLiverNtpm=liv_ntpm,
+                    hpaTopEnrichedTissue=top_tissue,
                 )
     return out
 

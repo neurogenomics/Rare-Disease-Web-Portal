@@ -245,6 +245,106 @@ export function summarizeByModality(rows, classes = []) {
     return [...counts.values()].sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
 }
 
+export const PK_ARCHETYPE_LABELS = {
+    PK1_WhiteSpace_Clean_Biologic_BenignKO: 'PK1 · White-Space Clean Biologic / GalNAc-siRNA Benign KO',
+    PK2_WhiteSpace_Clean_SmallMol_BenignKO: 'PK2 · White-Space Clean Intracellular Small-Mol / PROTAC KO',
+    PK3_Clinical_GoldStandard_Validated: 'PK3 · Validated Clinical / Approved Gold Standard',
+    PK4_Monitor_Pleiotropy_or_MouseLethality: 'PK4 · White-Space — Monitor Pleiotropy or Mouse Lethality',
+    PK5_Blocked_Toxicity_or_Artifact: 'PK5 · Blocked — On-Target Toxicity or LD / Assay Artifact',
+};
+
+export const PK_SAFETY_LABELS = {
+    Clean_Benign_Human_KO: 'Clean Benign Human KO (zero severe flags)',
+    Moderate_Monitoring_Required: 'Moderate Monitoring (mouse KO / mild pleiotropy / Mendelian AR)',
+    Severe_OnTarget_Toxicity_Block: 'Severe On-Target Toxicity Block (Law 8 / steatosis / severe LoF)',
+    Artifact_or_LD_Shadow_Exclude: 'Artifact / LD Shadow / Cis-Assay / RBC / CHIP Exclude',
+};
+
+export const PK_MODALITY_LABELS = {
+    hepatic_galnac_sirna_or_lnp_crispr: 'Hepatic GalNAc-siRNA / LNP-CRISPR',
+    mab_antagonist_secreted: 'Secreted-Target mAb Antagonist',
+    mab_antagonist_membrane_ecd: 'Membrane-ECD mAb Antagonist (ECD ≥ 30 aa)',
+    cns_knockdown_aso_sirna: 'CNS Knockdown ASO / siRNA',
+    small_molecule_or_protac_intracellular: 'Intracellular Small-Molecule / PROTAC / Degrader',
+};
+
+export const PK_COMPETITION_LABELS = {
+    Strict_White_Space: 'Strict White Space (0 OT 26.12 + 0 CT.gov v2 trials)',
+    Completed_or_Halted_Trial_Only: 'Completed / Halted Trial Only (no active trials)',
+    Clinical_Trial_Active: 'Active Clinical Trial (Phase 1–3)',
+    Approved_Drug_Target: 'Approved Drug Target',
+};
+
+export function filterProtectiveKoRows(rows, {
+    q = '',
+    archetype = '',
+    safety = '',
+    modality = '',
+    domain = '',
+    competition = '',
+    whiteSpaceOnly = false,
+    nonMendelianOnly = false,
+    ptvOnly = false,
+    biologicOnly = false,
+    excludeArtifacts = false,
+} = {}) {
+    const query = q.trim().toUpperCase();
+    return (rows || []).filter((r) => {
+        if (archetype && r.pkArchetype !== archetype) return false;
+        if (safety && r.safetyVerdict !== safety) return false;
+        if (modality && r.primaryInhibitorModality !== modality) return false;
+        if (domain && r.primaryDomain !== domain) return false;
+        if (competition && r.competitionStatus !== competition) return false;
+        if (whiteSpaceOnly && !r.strictWhiteSpace) return false;
+        if (nonMendelianOnly && r.inMendelianCensus) return false;
+        if (ptvOnly && !r.ptvSupported) return false;
+        if (biologicOnly && !r.biologicEligible) return false;
+        if (excludeArtifacts && r.artifacts?.anyArtifactFlag) return false;
+        if (!query) return true;
+        return (
+            r.gene.toUpperCase().includes(query) ||
+            (r.approvedName || '').toUpperCase().includes(query) ||
+            (r.leadTrait || '').toUpperCase().includes(query) ||
+            (r.primaryDomainLabel || '').toUpperCase().includes(query) ||
+            (r.leadPrograms || []).some((p) => p.toUpperCase().includes(query))
+        );
+    });
+}
+
+export function toProtectiveKoCsv(rows) {
+    const header = [
+        'gene', 'locus', 'pk_archetype', 'evidence_tier', 'primary_domain', 'lead_trait',
+        'lead_score', 'lead_p_exp', 'lead_effect', 'ptv_supported', 'cohort_count',
+        'has_concordant_gwas_l2g', 'in_mendelian_census', 'safety_verdict', 'gnomad_loeuf',
+        'genebayes_shet', 'crispr_core_essential', 'mouse_ko_hom_lethal', 'any_artifact_flag',
+        'primary_inhibitor_modality', 'biologic_eligible', 'competition_status',
+        'strict_white_space', 'payer_tier', 'biomarker_assays', 'lead_programs',
+    ];
+    const esc = (v) => {
+        const s = String(v ?? '');
+        return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+    };
+    const lines = [header.join(',')];
+    for (const r of rows || []) {
+        lines.push([
+            r.gene, r.locus, r.pkArchetype, r.evidenceTier, r.primaryDomain, r.leadTrait,
+            r.leadScore, r.leadPValueExponent, r.leadEffect,
+            r.ptvSupported ? 'true' : 'false', r.cohortCount,
+            r.hasConcordantGwasL2g ? 'true' : 'false',
+            r.inMendelianCensus ? 'true' : 'false', r.safetyVerdict,
+            r.gnomadLoeuf ?? '', r.shetPostMean ?? '',
+            r.crisprCoreEssential ? 'true' : 'false',
+            r.mouseKoHomLethal ? 'true' : 'false',
+            r.artifacts?.anyArtifactFlag ? 'true' : 'false',
+            r.primaryInhibitorModality, r.biologicEligible ? 'true' : 'false',
+            r.competitionStatus, r.strictWhiteSpace ? 'true' : 'false',
+            r.payerTier, (r.biomarkerAssays || []).join('|'),
+            (r.leadPrograms || []).join(' ; '),
+        ].map(esc).join(','));
+    }
+    return lines.join('\n') + '\n';
+}
+
 export function toBiologicsCsv(rows) {
     const header = [
         'gene', 'entity', 'disease', 'families', 'p_lof', 'p_gof', 'p_dn',

@@ -55,6 +55,10 @@ from scripts.biologics.modality_router import (
     evaluate_safety_gates,
     route_biologic_modalities,
 )
+from scripts.biologics.protective_knockouts import (
+    build_whole_genome_protective_knockouts,
+    load_protective_ko_inputs,
+)
 from scripts.biologics.wave2_atlases import (
     build_fda_orphan_index,
     compute_translational_readiness,
@@ -200,6 +204,10 @@ def build(check_lock: bool = True) -> dict:
     )
     common_gen = load_common_disease_genetics(paths["wave3/opentargets_26_12_common_genetics.json.gz"])
     cp_partners = load_complexportal_partners(paths["enriched/complexportal_9606.tsv"], uniprot_to_gene)
+    pk_inputs = load_protective_ko_inputs(
+        paths["wave4/opentargets_26_12_whole_genome_protective_ko.json.gz"],
+        paths["wave4/ctgov_protective_ko_trials.json.gz"],
+    )
 
     def gene_enriched_features(g: str) -> dict:
         cr = crispr_ess.get(g) or {}
@@ -847,6 +855,28 @@ def build(check_lock: bool = True) -> dict:
         if i % 40 == 39 or i + 1 == len(sorted_genes):
             shard_hashes[shard_name] = save(folder, shard_name, bucket)
 
+    # Whole-genome (~20,000 protein-coding genes) benign-knockout & protective-ExWAS discovery engine
+    protective_ko_payload = build_whole_genome_protective_knockouts(
+        pk_inputs,
+        uniprot=uniprot,
+        gnomad=gnomad,
+        collins=collins,
+        gene_dose=gene_dose,
+        shet_map=shet_map,
+        crispr_ess=crispr_ess,
+        mpo=mpo,
+        gtex_tpm=gtex_tpm,
+        hpa_sec=hpa_sec,
+        hpa_sc=hpa_sc,
+        bio_assays=bio_assays,
+        mouse_id_map=mouse_id_map,
+        comp=comp,
+        epmc_patents=epmc_patents,
+        gene_all_families=gene_all_families,
+        gene_lof_severity=gene_lof_severity,
+    )
+    pk_sum = protective_ko_payload["summary"]
+
     # Cross-disease FASTA-verified PTC stop-codon platforms
     tot_ptc = sum(global_ptc["codons"].values())
     codons_payload = dict(
@@ -920,16 +950,18 @@ def build(check_lock: bool = True) -> dict:
         modalityUnoccupiedCounts=dict(modality_unoccupied),
         modalityStrictWhiteSpaceCounts=dict(modality_strict_white_space),
         safetyGateTriggers=dict(safety_gate_counts),
+        protectiveKoSummary=pk_sum,
     )
 
     hashes = {
         "index.json": save(folder, "index.json", index_rows),
         "codons.json": save(folder, "codons.json", codons_payload),
         "validation.json": save(folder, "validation.json", validation_payload),
+        "protective_ko.json": save(folder, "protective_ko.json", protective_ko_payload),
     }
 
     manifest = dict(
-        schemaVersion="1.5.0",
+        schemaVersion="1.6.0",
         version=version,
         mechanismsBaseline=mech_manifest["version"],
         inputs=input_hashes,
@@ -960,6 +992,10 @@ def build(check_lock: bool = True) -> dict:
             crossOrganLiabilityWarningStrata=int(phenome_law_counts.get("crossOrganLiabilityWarning", 0)),
             sameGeneDualMechanismStrata=int(phenome_law_counts.get("sameGeneDualMechanismTrap", 0)),
             geneTherapyChronicSocTrapStrata=int(phenome_law_counts.get("geneTherapyChronicSocTrap", 0)),
+            wholeGenomeProtectiveKoGenes=int(pk_sum["totalCandidateGenes"]),
+            wholeGenomeCleanBenignKoGenes=int(pk_sum["cleanBenignKoCount"]),
+            wholeGenomeWhiteSpaceBiologicKoGenes=int(pk_sum["archetypes"].get("PK1_WhiteSpace_Clean_Biologic_BenignKO", 0)),
+            wholeGenomeWhiteSpaceSmallMolKoGenes=int(pk_sum["archetypes"].get("PK2_WhiteSpace_Clean_SmallMol_BenignKO", 0)),
         ),
         hashes=hashes,
         shards=shard_hashes,

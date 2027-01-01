@@ -121,6 +121,9 @@ def resolve_input_paths() -> dict[str, Path]:
         "hpoSeverity.json": ROOT / "frontend/src/data/hpoSeverity.json",
         "wave3/opentargets_26_12_common_genetics.json.gz": BIOLOGICS_RAW / "wave3/opentargets_26_12_common_genetics.json.gz",
         "wave3/ot_26_12_disease_hpo_supplement.json.gz": BIOLOGICS_RAW / "wave3/ot_26_12_disease_hpo_supplement.json.gz",
+        # Wave 4 whole-genome (~20k protein-coding genes) benign-KO & protective-ExWAS discovery cache + live CT.gov v2 sweep
+        "wave4/opentargets_26_12_whole_genome_protective_ko.json.gz": BIOLOGICS_RAW / "wave4/opentargets_26_12_whole_genome_protective_ko.json.gz",
+        "wave4/ctgov_protective_ko_trials.json.gz": BIOLOGICS_RAW / "wave4/ctgov_protective_ko_trials.json.gz",
     }
 
 

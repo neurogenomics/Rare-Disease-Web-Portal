@@ -31,6 +31,11 @@ from scripts.biologics.modality_router import (
     evaluate_safety_gates,
     route_biologic_modalities,
 )
+from scripts.biologics.protective_knockouts import (
+    _ld_shadow_region,
+    _route_inhibitor_modalities,
+    build_whole_genome_protective_knockouts,
+)
 from scripts.biologics.wave2_atlases import (
     build_fda_orphan_index,
     compute_translational_readiness,
@@ -618,6 +623,97 @@ class BiologicsEngineTests(unittest.TestCase):
             pathway_neighbors=[], hpo_atlas=hpo_atlas, common_gen=common_gen, cp_partners=[],
         )
         self.assertTrue(serp["phenomeLaws"]["law11DualMechanismGeneTrap"]["sameGeneOppositeMechanisms"])
+
+    def test_whole_genome_protective_knockout_guards_and_modality_routing(self):
+        # LD shadow regions: MHC 6p21, chr17q21 inversion, APOE 19q13 (excluding APOE itself)
+        self.assertEqual(_ld_shadow_region("VWA7", "6", 31_765_590, 31_777_328), "MHC_6p21")
+        self.assertEqual(_ld_shadow_region("ZNF229", "19", 44_417_519, 44_448_578), "APOE_19q13_LD")
+        self.assertEqual(_ld_shadow_region("APOE", "19", 44_903_787, 44_909_396), "")
+
+        # Biophysical modality routing: liver-enriched intracellular (CIDEB/GRB14) -> GalNAc-siRNA;
+        # adipose-dominant (PLIN1) -> small-mol/PROTAC (not falsely liver); short ECD stub (SIT1 16 aa) -> small-mol
+        mod_liv, _, bio_liv, _ = _route_inhibitor_modalities(
+            "GRB14", "metabolic_diabetes_obesity", {}, {"gtexLiverTpm": 45.5}, {"hpaTopEnrichedTissue": ""}, {"scHepatocyte": 142.1}
+        )
+        self.assertEqual(mod_liv, "hepatic_galnac_sirna_or_lnp_crispr")
+        self.assertTrue(bio_liv)
+        mod_adp, _, bio_adp, _ = _route_inhibitor_modalities(
+            "PLIN1", "metabolic_diabetes_obesity", {}, {"gtexLiverTpm": 12.9}, {"hpaTopEnrichedTissue": "adipose tissue: 898.1 nTPM"}, {"scHepatocyte": 81.2}
+        )
+        self.assertEqual(mod_adp, "small_molecule_or_protac_intracellular")
+        self.assertFalse(bio_adp)
+        mod_sit, _, _, _ = _route_inhibitor_modalities(
+            "SIT1", "immune_inflammation", {"is_plasma_membrane": 1, "ecd_aa": 16}, {}, {"hpaTopEnrichedTissue": "lymphoid tissue: 87.5 nTPM"}, {}
+        )
+        self.assertEqual(mod_sit, "small_molecule_or_protac_intracellular")
+
+        # End-to-end synthetic scoring: PK1 white space vs cis-assay (GPT) vs RBC HbA1c (PIEZO1) vs CHIP (TET2) vs steatosis trap (TM6SF2)
+        pk_in = {
+            "ot": {
+                "provenance": {"rawSnpGwasSummaryStatsIngested": 0, "scrubbedArtifacts": {"counts": {}}},
+                "genes": {
+                    "ANGPTL8": {
+                        "gene": "ANGPTL8", "ensemblId": "ENSG1", "approvedName": "angiopoietin like 8",
+                        "chromosome": "19", "start": 11_237_502, "end": 11_245_478, "targetClass": [],
+                        "clinicalProtectHits": [],
+                        "surrogateProtectHits": [{"diseaseId": "EFO:0004530", "trait": "Triglycerides (lower)", "domain": "cardiometabolic_lipids", "score": 1.0, "beta": -0.42, "pValueExponent": -42, "ptvSupported": True, "projects": ["REGENERON"]}],
+                        "adverseClinicalRiskHits": [], "safetyBiomarkerHits": [], "gwasL2gHits": [], "nearbyStrongerNeighbors": [],
+                        "protectiveProjects": ["REGENERON"], "ptvSupported": True,
+                    },
+                    "GPT": {
+                        "gene": "GPT", "ensemblId": "ENSG2", "approvedName": "ALT",
+                        "chromosome": "8", "start": 144_500_000, "end": 144_510_000, "targetClass": [],
+                        "clinicalProtectHits": [],
+                        "surrogateProtectHits": [{"diseaseId": "OBA:2050062", "trait": "Serum ALT (lower)", "domain": "hepatic_masld", "score": 1.0, "beta": -1.2, "pValueExponent": -300, "ptvSupported": True, "projects": ["REGENERON"]}],
+                        "adverseClinicalRiskHits": [], "safetyBiomarkerHits": [], "gwasL2gHits": [], "nearbyStrongerNeighbors": [],
+                        "protectiveProjects": ["REGENERON"], "ptvSupported": True,
+                    },
+                    "PIEZO1": {
+                        "gene": "PIEZO1", "ensemblId": "ENSG3", "approvedName": "piezo 1",
+                        "chromosome": "16", "start": 88_700_000, "end": 88_780_000, "targetClass": [],
+                        "clinicalProtectHits": [],
+                        "surrogateProtectHits": [{"diseaseId": "EFO:0004541", "trait": "HbA1c (lower)", "domain": "metabolic_diabetes_obesity", "score": 1.0, "beta": -0.5, "pValueExponent": -135, "ptvSupported": True, "projects": ["REGENERON"]}],
+                        "adverseClinicalRiskHits": [],
+                        "safetyBiomarkerHits": [{"diseaseId": "EFO:0007986", "category": "rbc_turnover", "label": "Reticulocyte count elevated", "score": 1.0, "beta": 0.4, "project": "REGENERON"}],
+                        "gwasL2gHits": [], "nearbyStrongerNeighbors": [], "protectiveProjects": ["REGENERON"], "ptvSupported": True,
+                    },
+                    "TET2": {
+                        "gene": "TET2", "ensemblId": "ENSG4", "approvedName": "tet2",
+                        "chromosome": "4", "start": 105_000_000, "end": 105_200_000, "targetClass": [],
+                        "clinicalProtectHits": [],
+                        "surrogateProtectHits": [{"diseaseId": "EFO:0004842", "trait": "Eosinophil count (lower)", "domain": "immune_allergy_asthma", "score": 1.0, "beta": -0.3, "pValueExponent": -57, "ptvSupported": True, "projects": ["REGENERON"]}],
+                        "adverseClinicalRiskHits": [], "safetyBiomarkerHits": [], "gwasL2gHits": [], "nearbyStrongerNeighbors": [],
+                        "protectiveProjects": ["REGENERON"], "ptvSupported": True,
+                    },
+                    "TM6SF2": {
+                        "gene": "TM6SF2", "ensemblId": "ENSG5", "approvedName": "tm6sf2",
+                        "chromosome": "19", "start": 19_263_385, "end": 19_273_406, "targetClass": [],
+                        "clinicalProtectHits": [],
+                        "surrogateProtectHits": [{"diseaseId": "EFO:0004530", "trait": "Triglycerides (lower)", "domain": "cardiometabolic_lipids", "score": 1.0, "beta": -0.15, "pValueExponent": -18, "ptvSupported": True, "projects": ["REGENERON"]}],
+                        "adverseClinicalRiskHits": [], "safetyBiomarkerHits": [],
+                        "gwasL2gHits": [{"diseaseId": "MONDO:0005154", "disease": "Liver disorder / MASLD-cirrhosis", "organ": "renal_hepatic", "l2gScore": 0.75, "kind": "clinical_common_disease"}],
+                        "nearbyStrongerNeighbors": [], "protectiveProjects": ["REGENERON"], "ptvSupported": True,
+                    },
+                },
+            },
+            "ctgov": {"byGene": {}},
+        }
+        res = build_whole_genome_protective_knockouts(
+            pk_in,
+            uniprot={"ANGPTL8": {"is_secreted": 1}},
+            gnomad={"ANGPTL8": {"loeuf": 1.75}},
+            collins={}, gene_dose={}, shet_map={}, crispr_ess={}, mpo={},
+            gtex_tpm={"ANGPTL8": {"gtexLiverTpm": 149.8}},
+            hpa_sec={"ANGPTL8": {"hpaLiverNtpm": 408.5, "hpaSecretedToBlood": True}},
+            hpa_sc={}, bio_assays={}, mouse_id_map={},
+            comp={"otByTarget": {}}, epmc_patents={}, gene_all_families={}, gene_lof_severity={},
+        )
+        by_g = {r["gene"]: r for r in res["genes"]}
+        self.assertEqual(by_g["ANGPTL8"]["pkArchetype"], "PK1_WhiteSpace_Clean_Biologic_BenignKO")
+        self.assertTrue(by_g["GPT"]["artifacts"]["cisAssayEnzymeArtifact"])
+        self.assertTrue(by_g["PIEZO1"]["artifacts"]["rbcTurnoverHba1cArtifact"])
+        self.assertTrue(by_g["TET2"]["artifacts"]["chipSomaticArtifact"])
+        self.assertEqual(by_g["TM6SF2"]["safetyVerdict"], "Severe_OnTarget_Toxicity_Block")
 
 
 if __name__ == "__main__":

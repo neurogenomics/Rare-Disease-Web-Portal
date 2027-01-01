@@ -238,5 +238,13 @@
   "wave3/ot_26_12_disease_hpo_supplement.json.gz": {
     "bytes": 208968,
     "sha256": "569cea059c079fb5b94dc3fa052ac35300ca6034dc910de51439c847dcb3fd1e"
+  },
+  "wave4/ctgov_protective_ko_trials.json.gz": {
+    "bytes": 18935,
+    "sha256": "29593051ae2cab81d4876d39ea677972ab1814811d6fdecbeadd49dd51cf33ca"
+  },
+  "wave4/opentargets_26_12_whole_genome_protective_ko.json.gz": {
+    "bytes": 51650,
+    "sha256": "15a5328592bcf7ac4fae9012431387e86777a8a662edba180eb0fdc0e86caa11"
   }
 }

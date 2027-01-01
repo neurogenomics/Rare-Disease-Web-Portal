@@ -30,6 +30,7 @@ def verify_release(site: Path = OUT) -> dict:
     index_rows = json.loads((folder / "index.json").read_text())
     codons = json.loads((folder / "codons.json").read_text())
     val = json.loads((folder / "validation.json").read_text())
+    pk_data = json.loads((folder / "protective_ko.json").read_text())
 
     # 3. Verify shard completeness & schema invariants
     seen_ids = set()
@@ -270,6 +271,81 @@ def verify_release(site: Path = OUT) -> dict:
         recs = [r for (g, _), r in by_gene_entity.items() if g == dual_g]
         assert recs and all(r["commercialPotential"]["phenomeLaws"]["law11DualMechanismGeneTrap"]["sameGeneOppositeMechanisms"] for r in recs), f"Expected {dual_g} dual-mechanism trap"
 
+    # 6. Whole-Genome Benign-Knockout & Protective-ExWAS Engine (~20,000 protein-coding genes) adversarial controls:
+    pk_sum = pk_data["summary"]
+    pk_by_g = {r["gene"]: r for r in pk_data["genes"]}
+    assert pk_data["provenance"]["rawSnpGwasSummaryStatsIngested"] == 0
+    assert pk_sum["totalCandidateGenes"] >= 180
+    assert pk_sum["nonMendelianSharePct"] >= 60.0
+    assert pk_sum["archetypes"].get("PK1_WhiteSpace_Clean_Biologic_BenignKO", 0) >= 12
+    assert pk_sum["archetypes"].get("PK2_WhiteSpace_Clean_SmallMol_BenignKO", 0) >= 10
+    assert pk_sum["archetypes"].get("PK3_Clinical_GoldStandard_Validated", 0) >= 30
+
+    # 6a. Upstream OT 26.12 bugs MUST be scrubbed (Age-diagnosed sign inversion, #NMR neoplasm, Impedance skeletal, Synonymous)
+    scrub = pk_sum["upstreamScrubbedArtifacts"]["counts"]
+    assert scrub.get("ageAtDiagnosisSignInversion", 0) >= 50
+    assert scrub.get("bioelectricalImpedanceMappedToSkeletal", 0) >= 200
+    assert scrub.get("nmrLipidMappedToNeoplasm", 0) >= 15
+    assert scrub.get("synonymousNegativeControlMask", 0) >= 500
+    for age_bug_g in ("FRK", "CLSTN1", "VPS36", "NUDC", "ATG13", "NPR1", "GNLY", "CAMLG", "ARR3", "WNT16"):
+        assert age_bug_g not in pk_by_g or not pk_by_g[age_bug_g]["clinicalProtectHits"], f"OT 26.12 bug gene {age_bug_g} leaked into clinical protect!"
+
+    # 6b. Genome-wide LD-shadow, neighbor hitchhiker, cis-assay enzyme, RBC-turnover HbA1c, and somatic CHIP guards
+    for mhc_g in ("HLA-DRB5", "HLA-DQA2", "VWA7", "C2", "TRIM31"):
+        assert pk_by_g[mhc_g]["artifacts"]["ldShadowRegion"] == "MHC_6p21", f"Expected {mhc_g} MHC_6p21 LD shadow"
+        assert pk_by_g[mhc_g]["pkArchetype"] == "PK5_Blocked_Toxicity_or_Artifact"
+    for apoe_ld_g in ("ZNF229", "NKPD1"):
+        assert pk_by_g[apoe_ld_g]["artifacts"]["ldShadowRegion"] == "APOE_19q13_LD", f"Expected {apoe_ld_g} APOE_19q13_LD shadow"
+        assert pk_by_g[apoe_ld_g]["pkArchetype"] == "PK5_Blocked_Toxicity_or_Artifact"
+    for hh_g in ("PLEKHH2", "ATG4C", "CST9L"):
+        assert pk_by_g[hh_g]["artifacts"]["nearbyHitchhikerFlag"], f"Expected {hh_g} +-500kb neighbor LD hitchhiker"
+        assert pk_by_g[hh_g]["pkArchetype"] == "PK5_Blocked_Toxicity_or_Artifact"
+    for cis_g in ("GPT", "GOT1", "CRP", "CST3"):
+        assert pk_by_g[cis_g]["artifacts"]["cisAssayEnzymeArtifact"], f"Expected {cis_g} cis-assay artifact"
+        assert pk_by_g[cis_g]["pkArchetype"] == "PK5_Blocked_Toxicity_or_Artifact"
+    for rbc_g in ("PIEZO1", "SPTA1", "PFKM", "EPB41", "HK1"):
+        assert pk_by_g[rbc_g]["artifacts"]["rbcTurnoverHba1cArtifact"], f"Expected {rbc_g} RBC-turnover HbA1c artifact"
+        assert pk_by_g[rbc_g]["pkArchetype"] == "PK5_Blocked_Toxicity_or_Artifact"
+    for chip_g in ("TET2", "ASXL1", "JAK2"):
+        assert pk_by_g[chip_g]["artifacts"]["chipSomaticArtifact"], f"Expected {chip_g} somatic CHIP artifact"
+        assert pk_by_g[chip_g]["pkArchetype"] == "PK5_Blocked_Toxicity_or_Artifact"
+
+    # 6c. Retrospective clinical gold standards recovered & modality-routed accurately (including live 2026 CT.gov siRNA/mAb trials!)
+    for gs_g, exp_mod in (
+        ("PCSK9", "hepatic_galnac_sirna_or_lnp_crispr"),
+        ("APOC3", "hepatic_galnac_sirna_or_lnp_crispr"),
+        ("ANGPTL3", "hepatic_galnac_sirna_or_lnp_crispr"),
+        ("ANGPTL4", "hepatic_galnac_sirna_or_lnp_crispr"),
+        ("LPA", "hepatic_galnac_sirna_or_lnp_crispr"),
+        ("CIDEB", "hepatic_galnac_sirna_or_lnp_crispr"),
+        ("INHBE", "hepatic_galnac_sirna_or_lnp_crispr"),
+        ("F11", "hepatic_galnac_sirna_or_lnp_crispr"),
+        ("IL33", "mab_antagonist_secreted"),
+        ("IL5", "mab_antagonist_secreted"),
+        ("TSLP", "mab_antagonist_secreted"),
+        ("ACVR1C", "mab_antagonist_membrane_ecd"),
+        ("GIPR", "mab_antagonist_membrane_ecd"),
+        ("SLC22A12", "small_molecule_or_protac_intracellular"),
+    ):
+        assert pk_by_g[gs_g]["pkArchetype"] == "PK3_Clinical_GoldStandard_Validated", f"Expected {gs_g} in PK3, got {pk_by_g[gs_g]['pkArchetype']}"
+        assert pk_by_g[gs_g]["primaryInhibitorModality"] == exp_mod, f"Expected {gs_g}->{exp_mod}, got {pk_by_g[gs_g]['primaryInhibitorModality']}"
+    assert any("alkaline phosphatase" in w.lower() for w in pk_by_g["ASGR1"]["moderateSafetyWarnings"])
+    assert pk_by_g["ANGPTL4"]["mouseKoHomLethal"] is True
+
+    # 6d. Severe on-target toxicity & lipid-trapping steatosis blocks caught cleanly
+    for blk_g in ("APOB", "TERT", "TM6SF2", "ABCG5", "ABCG8", "TTN", "SMAD6", "HNF4A", "GIGYF1"):
+        assert pk_by_g[blk_g]["pkArchetype"] == "PK5_Blocked_Toxicity_or_Artifact", f"Expected {blk_g} blocked in PK5"
+    assert any("masld" in w.lower() for w in pk_by_g["TM6SF2"]["severeSafetyWarnings"])
+
+    # 6e. Crown-jewel strict white-space clean benign-KO discoveries across ~20k human genes!
+    for ws_bio_g in ("ANGPTL8", "ANGPTL7", "GPR151", "GRB14", "GLTPD2", "TNFSF10", "ABHD15"):
+        assert pk_by_g[ws_bio_g]["pkArchetype"] == "PK1_WhiteSpace_Clean_Biologic_BenignKO", f"Expected {ws_bio_g} in PK1, got {pk_by_g[ws_bio_g]['pkArchetype']}"
+        assert pk_by_g[ws_bio_g]["strictWhiteSpace"] is True
+        assert pk_by_g[ws_bio_g]["inMendelianCensus"] is False
+    for ws_sm_g in ("SLC30A8", "MAP3K15", "IFIH1", "PLIN1", "SIT1", "G6PC2"):
+        assert pk_by_g[ws_sm_g]["pkArchetype"] == "PK2_WhiteSpace_Clean_SmallMol_BenignKO", f"Expected {ws_sm_g} in PK2, got {pk_by_g[ws_sm_g]['pkArchetype']}"
+        assert pk_by_g[ws_sm_g]["strictWhiteSpace"] is True
+
     # Exact FASTA stop-codon coverage sanity
     assert codons["totalVerifiedNonsenseSnvs"] >= 60_000
     assert sum(v["variants"] for v in codons["byCodon"].values()) == codons["totalVerifiedNonsenseSnvs"]
@@ -286,6 +362,12 @@ def verify_release(site: Path = OUT) -> dict:
         adDnAuprc=cv["monoallelicAD"]["dominant negative"]["auprc"],
         mpoAblation=val.get("oofMpoAblationDelta"),
         clinicalAlignment=clin,
+        wholeGenomeProtectiveKo=dict(
+            totalGenes=pk_sum["totalCandidateGenes"],
+            nonMendelianSharePct=pk_sum["nonMendelianSharePct"],
+            archetypes=pk_sum["archetypes"],
+            safetyVerdicts=pk_sum["safetyVerdicts"],
+        ),
     )
     print("Biologics audit PASSED:", json.dumps(summary, indent=2))
     return summary
