@@ -21,6 +21,7 @@ const EvidenceWorkbench = lazy(() => import('./pages/EvidenceWorkbench'));
 const Opportunities = lazy(() => import('./pages/Opportunities'));
 const Mechanisms = lazy(() => import('./pages/Mechanisms'));
 const PriorityCensus = lazy(() => import('./pages/PriorityCensus'));
+const BiologicsPrioritisation = lazy(() => import('./pages/BiologicsPrioritisation'));
 const DiscoveryPage = lazy(() => import('./pages/DiscoveryPage'));
 const BenchmarkPage = lazy(() => import('./pages/BenchmarkPage'));
 
@@ -61,6 +62,7 @@ function App() {
                 <Route path="/evidence" element={<EvidenceWorkbench />} />
                 <Route path="/prioritize/opportunities" element={<Opportunities />} />
                 <Route path="/prioritize/mechanisms" element={<Mechanisms />} />
+                <Route path="/prioritize/biologics" element={<BiologicsPrioritisation />} />
                 <Route path="/prioritize/census" element={<PriorityCensus />} />
                 <Route path="/discover" element={<DiscoveryPage />} />
                 <Route path="/gene-therapy" element={<EvidenceWorkbench initialTab="modalities" />} />

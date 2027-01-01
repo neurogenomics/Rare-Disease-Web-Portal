@@ -105,6 +105,32 @@ def programmes(records):
     return programme
 
 
+def build_entity_names(ds):
+    names_by_entity = defaultdict(list)
+    for key, d in ds.items():
+        ent = d.get("entity", key)
+        vals = [n for n in d.get("names", {}).values() if n]
+        if vals:
+            names_by_entity[ent].extend(vals)
+            if key != ent:
+                names_by_entity[key].extend(vals)
+    return names_by_entity
+
+
+def is_structural_duplication_entity(entity, ds, entity_names=None):
+    """Guard structural copy-gain/duplication syndromes (e.g. MECP2 dup OMIM:300260) from missense SNV LoF pollution."""
+    if entity == "MONDO:0010283":
+        return True
+    if entity_names is not None:
+        names = entity_names.get(entity, ())
+    else:
+        names = []
+        for key, d in ds.items():
+            if d.get("entity") == entity or key == entity:
+                names.extend(n for n in d.get("names", {}).values() if n)
+    return bool(names) and all("duplication" in n.lower() or "triplication" in n.lower() for n in names)
+
+
 def scoped_entity(ids, ds):
     # One submission can map to non-equivalent identifiers. Do not fan out a single CUI.
     for prefix in ("OMIM:", "MONDO:", "ORPHA:"):
@@ -207,6 +233,8 @@ def build_classes(ds, allele_rows):
                     support=field+" score 3",citations="; ".join(pmids))
 
     grouped = defaultdict(dict)
+    dup_cache = {}
+    ent_names = build_entity_names(ds)
     for v in allele_rows:
         entity = scoped_entity(v["diseases"],ds)
         if entity is None:
@@ -214,6 +242,12 @@ def build_classes(ds, allele_rows):
         elif (entity,v["gene"]) not in valid:
             missing["alleleEntityWithoutValidatedAssociation"]+=1
         else:
+            if v["label"] != "stop_candidate":
+                if entity not in dup_cache:
+                    dup_cache[entity] = is_structural_duplication_entity(entity, ds, ent_names)
+                if dup_cache[entity]:
+                    missing["missenseBlockedOnDuplicationEntity"] += 1
+                    continue
             grouped[entity,v["gene"],v["label"]][v["variation"],v["cui"]] = v
 
     for (entity,g,label),data in sorted(grouped.items()):

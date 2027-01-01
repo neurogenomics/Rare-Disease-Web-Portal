@@ -26,6 +26,8 @@ The [mechanism groups](docs/mechanism-release.md) at `/prioritize/mechanisms` co
 
 The [therapeutic decision view](docs/decision-view.md) at `/prioritize/opportunities` separates prioritised UK DRI hypotheses, existing efforts, the next review queue and human cell contrasts.
 
+The [all-biologic prioritisation explorer](docs/biologics-prioritisation.md) at `/prioritize/biologics` adds zero-leakage gene-grouped mechanism posteriors, six biophysical safety gates, cross-disease PTC stop-codon platforms, HGNC paralog compensation and primary-organ delivery tiers.
+
 ## Abstract
 
 Rare diseases (RDs) collectively affect millions of individuals worldwide, presenting significant challenges in diagnostics and treatment due to their genetic and phenotypic diversity. Despite advances in cellular and genetic research, current platforms remain fragmented, often lacking effective data integration or intuitive visualizations, which hinders the exploration of complex relationships between phenotypes and genes. Additionally, most platforms do not incorporate cell type data and phenotype severity data, limiting their scope and utility for rare disease research.

@@ -1,0 +1,250 @@
+{
+  "Collins_rCNV_2022.dosage_sensitivity_scores.tsv.gz": {
+    "bytes": 386018,
+    "sha256": "7ebdb970a4c9dc062352f9ee2771100c07ce579a3ac7eda6042569e0b9b91981"
+  },
+  "MANE.GRCh38.v1.5.refseq_genomic.gff.gz": {
+    "bytes": 8271212,
+    "sha256": "040f0d4056de2e9a416cd52bc20ff07ef403baadf5f5968faf188907893f6002"
+  },
+  "MANE.GRCh38.v1.5.refseq_rna.fna.gz": {
+    "bytes": 22401437,
+    "sha256": "7280512e57fd8599ab4e3a4a2e809b7f1780c3b9e30a8ca78ca937a7d8dee98c"
+  },
+  "MANE.GRCh38.v1.5.summary.txt.gz": {
+    "bytes": 1115288,
+    "sha256": "d10ace2720681a3b2e0eefd9da4f551274a6b4141ac9bfd6a2565dfb6e9ad55c"
+  },
+  "clingen-dosage-GRCh38.tsv": {
+    "bytes": 248538,
+    "sha256": "e61cbc55bac615d82b3dee6dcf416940f67acc15619380dd25cc538c1d6f6522"
+  },
+  "clingen_regions_GRCh38.tsv": {
+    "bytes": 99857,
+    "sha256": "499c3a539bdabd2decd5922abd38e4caa54a3aa2f36dcb865300966d06d93abd"
+  },
+  "comp/ctgov_all_biologics.json.gz": {
+    "bytes": 4676085,
+    "sha256": "daac30ef48d0ba37ff86eee1a518247df4e6cf9f4ec76fc4dcfd519835da2220"
+  },
+  "comp/europepmc_neuro_microglia_preclinical.json": {
+    "bytes": 66874,
+    "sha256": "8c8b0914d335b3f7c987c53bc7c6559d675881350df9b458578444ac1f1f3574"
+  },
+  "comp/opentargets_26_12_pipeline.json.gz": {
+    "bytes": 1543292,
+    "sha256": "b0e3899aedfaa0fd02790bea7d0e13483350ba793f70506f7f24b7d37289b993"
+  },
+  "discovery.ndjson.gz": {
+    "bytes": 6632658,
+    "sha256": "751f8a5216c159dddf92f28515dac9c5553a7c364f0195d23ab336987f7b343a"
+  },
+  "enriched/AlphaMissense_gene_hg38.tsv.gz": {
+    "bytes": 253636,
+    "sha256": "428a8db2116b97d22d185594ed64cb1e4c9466e45b95e891563cd39e347e74c8"
+  },
+  "enriched/agr_ORTHOLOGY-ALLIANCE_COMBINED.tsv.gz": {
+    "bytes": 15302140,
+    "sha256": "977ad252878d25a6cf486a9054448feff0e308e83e2fe5d6e8b6ec31c45491d4"
+  },
+  "enriched/agr_PHENOTYPE_FB.json.gz": {
+    "bytes": 10951678,
+    "sha256": "026206c6d45de7c255b54173da25b61d42b02da2bba2706f40b4999ff1526977"
+  },
+  "enriched/agr_PHENOTYPE_RGD.json.gz": {
+    "bytes": 180069,
+    "sha256": "38438ea6b9fc877ecd98ee10feca2e5f2d0b03ced1c830ca3e7ef08aeac09db5"
+  },
+  "enriched/agr_PHENOTYPE_SGD.json.gz": {
+    "bytes": 6038089,
+    "sha256": "94286783de755b5733f75e4019622b02d0031b146648e5f3e366a4c5b7e5ed17"
+  },
+  "enriched/agr_PHENOTYPE_WB.json.gz": {
+    "bytes": 1244397,
+    "sha256": "2924adf53c821517eb1eb65fc2a90025adf4fdc1831b332d18aefdbfa41d5b31"
+  },
+  "enriched/complexportal_9606.tsv": {
+    "bytes": 5362905,
+    "sha256": "f9e977e0cce4f518de066eb267c70cabc2f8c1e659cfc1c164fbee41d4380d53"
+  },
+  "enriched/gtex_v8_gene_median_tpm.gct.gz": {
+    "bytes": 6952331,
+    "sha256": "ee7201ff2f280b0de5657d4b08e9a240362d9757efed7f7bd5dba35a5f8617b8"
+  },
+  "enriched/impc_genotype_phenotype.csv.gz": {
+    "bytes": 6510037,
+    "sha256": "bcdcfe21f380dfa09a30b6b93c1b1d68a9ed1e8b4dd687d4bc7e991e507edce3"
+  },
+  "enriched/mavedb_experiments.json": {
+    "bytes": 6749003,
+    "sha256": "9fde11f0b904e936247ee88e2a9d4726c8ced0464e3231388e62c871a895f5a6"
+  },
+  "enriched/nih_reporter_biologics_grants.json": {
+    "bytes": 81882,
+    "sha256": "61ace177c6f61589b376a40b50d85b679c530b521f731063bf71a03b936b4296"
+  },
+  "enriched/orphadata_en_product6.xml": {
+    "bytes": 36284822,
+    "sha256": "0cc79a5415d59757ba15c559be18cb79bb620a3c08ff0f2773dd978eb7cecc87"
+  },
+  "enriched/orphadata_en_product9_ages.xml": {
+    "bytes": 13051693,
+    "sha256": "7933ce9809f63f299383a19616952ff1230d5dd9b2a716e1cbed82bb65268327"
+  },
+  "enriched/orphadata_en_product9_prev.xml": {
+    "bytes": 27219028,
+    "sha256": "c13336e3d34eb17b2ae81a96c8af8c871aa8f8aec83e28a12e9a6164d9216f26"
+  },
+  "enriched/proteinatlas.tsv.zip": {
+    "bytes": 7225618,
+    "sha256": "10a737f01ee0bf87bed25a7aefa50d979ea450b4ba87275e0231621783eea064"
+  },
+  "enriched/reactome_pathway_neighbors.json.gz": {
+    "bytes": 192645,
+    "sha256": "d03fefc44e4d202c15422628b1fa54e5f69ba8b30d80eb746ae429ace239aa66"
+  },
+  "enriched/sanger_binaryDepScores.tsv.zip": {
+    "bytes": 282288,
+    "sha256": "b0aa5e002c7d8407234a6ea0d44ca73f9f5ab0eb9d9b8a2b3ed17cbaa18149d1"
+  },
+  "enriched/uniprot_structural_ext.tsv.gz": {
+    "bytes": 2128432,
+    "sha256": "f03166d2a59cd14d98b84dc5b949003dacee6008718277fd3fa8ea39cc897287"
+  },
+  "gnomad.v4.1.constraint_metrics.tsv": {
+    "bytes": 95546041,
+    "sha256": "68d8abdb7fc48f570869b02dfaa74b9fecaece7fcc5f301ddca40ec1ce12da00"
+  },
+  "hgnc_complete_set.txt": {
+    "bytes": 17077322,
+    "sha256": "fc4222387a3a348f28f535ceb61155ac4924812ce980af51b7a36c9db09a2165"
+  },
+  "hpoSeverity.json": {
+    "bytes": 4748684,
+    "sha256": "784f21415c1a3ea1d787cc5b6a404cf2ef62aad9c419581c131dbef040efc495"
+  },
+  "mondo.obo": {
+    "bytes": 53435198,
+    "sha256": "925a531c463303ea2c00e00ba9c9b36a9651ffcea288134f0bc5c40ee50d65b9"
+  },
+  "mpo/HMD_HumanPhenotype.rpt": {
+    "bytes": 1951192,
+    "sha256": "f28d1c5214d9a8b2b04975abd7e4d391b53f5348bec714b8557de62761d7f319"
+  },
+  "mpo/MGI_GenePheno.rpt": {
+    "bytes": 38117193,
+    "sha256": "84659769df59c9e3d8e852b80d1bf4f3dbabf9f332df3bcfc8542d782c4a1f7e"
+  },
+  "mpo/MGI_PhenoGenoMP.rpt": {
+    "bytes": 54587837,
+    "sha256": "168a4a58ae4fb10970fc4207df5d9c2698e84832a6759db4fcf876db0f864364"
+  },
+  "mpo/MGI_PhenotypicAllele.rpt": {
+    "bytes": 32420158,
+    "sha256": "ba61d423a497ac16ee4654d0390b6563abdc64a4fc20ade94ebdfb975afb45e6"
+  },
+  "mpo/MPheno_OBO.ontology": {
+    "bytes": 7782652,
+    "sha256": "eefd86317fa4e62b74e756891dea208ba0cebdb81574778000baf492bd321f71"
+  },
+  "mpo/human_orthos.txt": {
+    "bytes": 9742675,
+    "sha256": "1979143d25f06b64036b34418c18ca2e634211033adca5fc7602c4b8e83127d4"
+  },
+  "mpo/impc_viability.csv.gz": {
+    "bytes": 475558,
+    "sha256": "11c0240077491ef1bface477de30e0bdac9b5448c04367529fc5e0ccd441d587"
+  },
+  "mpo/phenoGeneCleanData_fish.txt": {
+    "bytes": 45396971,
+    "sha256": "a3283aa88410c8ee641e2dc2527b0e1fb9950c59cc025ed0fe7d0ff3b28c387d"
+  },
+  "normalized_features.json.gz": {
+    "bytes": 6917174,
+    "sha256": "2700eb4ed5308c5bbc1f98b2065f90c1cb7307b9c2d028e8dcd478fc01224403"
+  },
+  "phenotype.hpoa": {
+    "bytes": 36317805,
+    "sha256": "ea804e729c3560e095bfe88b475911006c4abc9150bd64eedb7a0cb0d84e9f74"
+  },
+  "uniprot_human_biologics.tsv.gz": {
+    "bytes": 4330469,
+    "sha256": "650807e377f82f8f9e48434522f778d2b333408340c501c32accf99810344b6a"
+  },
+  "variant_summary.txt.gz": {
+    "bytes": 459392210,
+    "sha256": "317873b4521a42fe77aa8114ee0af0f7c508d013f4c4352b32162730bf858065"
+  },
+  "wave2/ccrs_autosomes_v2.bed.gz": {
+    "bytes": 153510897,
+    "sha256": "711e1d46faff85e541a379a402afe27e8d2b4c360c795e1cc92c7ecf41812e19"
+  },
+  "wave2/epmc_biologics_patents.json": {
+    "bytes": 17488,
+    "sha256": "71797e1789573ed000dc3d3c863ac2cb2ec80ce7dd142a035d95a68c62f6f98a"
+  },
+  "wave2/exac_regional_missense_constraint.tsv": {
+    "bytes": 647497,
+    "sha256": "d956a1a0bf36ab336001afbcda9353dfdb74860db768227da99105661167297e"
+  },
+  "wave2/fda_orphan_designations.xls": {
+    "bytes": 8358502,
+    "sha256": "a517c232f3780bcaf6beacd13a64cbb0be7a0e83e79be87542899a88c5b0d857"
+  },
+  "wave2/gencode.v47.annotation.gtf.gz": {
+    "bytes": 58953903,
+    "sha256": "df11938c66d2b39f8ebbdb5f1720919321f9cf9d58f02b019753f6a24ca3db24"
+  },
+  "wave2/genebayes_shet_ng2024.xlsx": {
+    "bytes": 2618737,
+    "sha256": "99fdc177402ce01176f2e125b49691dfe197d1e3a35e8a7f66e75737e09754f0"
+  },
+  "wave2/gnomad_v2.1.1_transcripts_with_rmc.tsv": {
+    "bytes": 2184736,
+    "sha256": "a2785f7873e87c68213ebe1c7e39a9d49431f92753f598955455fe4bfcceb0fe"
+  },
+  "wave2/gtex_v10_gene_median_tpm.gct.gz": {
+    "bytes": 8846936,
+    "sha256": "b951fd32aae5cad48435026e07225860596a411a75efd0519e00f330b7a98294"
+  },
+  "wave2/hpa_rna_single_cell_type.tsv.zip": {
+    "bytes": 16426358,
+    "sha256": "2fdc5094f0182400e6a611ddf66b1251a4c703e45ae0ef72196fae62452160de"
+  },
+  "wave2/tango_lim2020_moesm5.xlsx": {
+    "bytes": 708707,
+    "sha256": "aa48a064cc3da3e68d9abdf5ac28bc4cc5624e9613d60ebcb88e37078446055f"
+  },
+  "wave2/tango_lim2020_moesm6.xlsx": {
+    "bytes": 19677,
+    "sha256": "542a803f884e4f8ad02f98f4747fab7ebc93c2a6971b4e58fb7e03efb9f60c26"
+  },
+  "wave2/ukb_ppp_olink_nature2023.xlsx": {
+    "bytes": 34411394,
+    "sha256": "e174964b81e0d16f84e485593d4b349e9c24790f60983724d4f9f37681938cc7"
+  },
+  "wave2/uniprot_human_mouse_identity.tsv.gz": {
+    "bytes": 306216,
+    "sha256": "8a16ebe71626f5f31f0c0097329842ed62597fd83a3d641d809295a803b4052d"
+  },
+  "wave2/yang_csf_nn2021.xlsx": {
+    "bytes": 6535401,
+    "sha256": "4cb75187a9d7fed0fa0c765d2af5063c1dd4f8d72bbcbf9c3619591065d3cbe1"
+  },
+  "wave3/opentargets_26_12_common_genetics.json.gz": {
+    "bytes": 809237,
+    "sha256": "3df2740591334d7410ed8a7e9e784dc5b6bcffc6b9c3ff755d2a246147df4bc3"
+  },
+  "wave3/ot_26_12_disease_hpo_supplement.json.gz": {
+    "bytes": 208968,
+    "sha256": "569cea059c079fb5b94dc3fa052ac35300ca6034dc910de51439c847dcb3fd1e"
+  },
+  "wave4/ctgov_protective_ko_trials.json.gz": {
+    "bytes": 18935,
+    "sha256": "29593051ae2cab81d4876d39ea677972ab1814811d6fdecbeadd49dd51cf33ca"
+  },
+  "wave4/opentargets_26_12_whole_genome_protective_ko.json.gz": {
+    "bytes": 51650,
+    "sha256": "15a5328592bcf7ac4fae9012431387e86777a8a662edba180eb0fdc0e86caa11"
+  }
+}

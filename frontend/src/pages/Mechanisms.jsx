@@ -124,7 +124,7 @@ export default function Mechanisms() {
         return ()=>c.abort();
     },[]);
     return <Layout><CustomHeader/><main className="pc-page">
-        <p><Link to="/prioritize/opportunities"><strong>UK DRI therapeutic shortlist →</strong></Link></p>
+        <p><Link to="/prioritize/opportunities"><strong>UK DRI therapeutic shortlist →</strong></Link> · <Link to="/prioritize/biologics"><strong>All-biologic prioritisation →</strong></Link></p>
         <Link to="/prioritize/census">Rare disease census</Link>
         <h1>Mechanism groups</h1>
         {data ? <Groups {...data}/> : data===false ? <p role="alert">No verified mechanism release for this census.</p> : <p>Checking release…</p>}
