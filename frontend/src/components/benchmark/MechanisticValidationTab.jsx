@@ -26,9 +26,13 @@ import {
   getPillar3CoverageRows,
   getPillar3MatrixCells,
   getCrossAtlasPair,
+  getPillar4CommonSupportMeta,
   getPillar4ForestRows,
+  getPillar4FullVsCommonComparison,
   getPillar4BalanceSummary,
   validateCtgovFunnelLedger,
+  getPillar5bDirectionalityAudit,
+  getPillar5bCommonSupportMeta,
   getPillar5bForestRows,
   getPillar5aMultiEndpointData,
 } from '../../lib/mechanisticBenchmarkModel.js';
@@ -861,6 +865,10 @@ export default function MechanisticValidationTab({
     target: 'DescartesHuman',
   });
 
+  // Pillar 4 & 5b Common Support toggles
+  const [p4Scope, setP4Scope] = useState('full');
+  const [p5bScope, setP5bScope] = useState('full');
+
   // Pillar 5a filter state
   const [p5aQuery, setP5aQuery] = useState('');
   const [p5aOutcomeFilter, setP5aOutcomeFilter] = useState('all');
@@ -890,7 +898,12 @@ export default function MechanisticValidationTab({
     [mechData, selectedPair],
   );
 
-  const p4ForestRows = useMemo(() => getPillar4ForestRows(mechData), [mechData]);
+  const p4CommonMeta = useMemo(() => getPillar4CommonSupportMeta(mechData), [mechData]);
+  const p4Comparison = useMemo(() => getPillar4FullVsCommonComparison(mechData), [mechData]);
+  const p4ForestRows = useMemo(
+    () => getPillar4ForestRows(mechData, { commonSupport: p4Scope === 'common' }),
+    [mechData, p4Scope],
+  );
   const p4Balance = useMemo(() => getPillar4BalanceSummary(mechData), [mechData]);
   const p4ActiveBalance = useMemo(
     () => p4Balance.find(b => b.atlasId === atlas) || p4Balance[0] || null,
@@ -901,7 +914,12 @@ export default function MechanisticValidationTab({
     () => validateCtgovFunnelLedger(mechData?.pillar5Endpoints?.ctgov),
     [mechData],
   );
-  const p5bForestRows = useMemo(() => getPillar5bForestRows(mechData), [mechData]);
+  const p5bAudit = useMemo(() => getPillar5bDirectionalityAudit(mechData), [mechData]);
+  const p5bCommonMeta = useMemo(() => getPillar5bCommonSupportMeta(mechData), [mechData]);
+  const p5bForestRows = useMemo(
+    () => getPillar5bForestRows(mechData, { commonSupport: p5bScope === 'common' }),
+    [mechData, p5bScope],
+  );
   const p5aData = useMemo(() => getPillar5aMultiEndpointData(mechData, atlas), [mechData, atlas]);
   const p5aFilteredAssessments = useMemo(() => {
     const q = p5aQuery.trim().toLowerCase();
@@ -1618,8 +1636,79 @@ export default function MechanisticValidationTab({
               Tests whether higher cell-type specificity separates FDA/EMA-approved drugs from efficacy/futility terminations after exact stratification on <code>drugType × decade × top-level HPO branch</code> (inverse-variance weighted Δ and Mantel–Haenszel top-10% OR).
             </p>
           </div>
-          <span className="bm-pill-tag is-warn">Honest Result: No Consistent Global Lift</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            {p4CommonMeta && (
+              <div className="bm-segmented" role="group" aria-label="Select Pillar 4 sample support">
+                <button
+                  type="button"
+                  className="bm-seg-btn"
+                  aria-pressed={p4Scope === 'full'}
+                  onClick={() => setP4Scope('full')}
+                >
+                  Full Atlas
+                </button>
+                <button
+                  type="button"
+                  className="bm-seg-btn"
+                  aria-pressed={p4Scope === 'common'}
+                  onClick={() => setP4Scope('common')}
+                >
+                  3-Atlas Common Support ({p4CommonMeta.commonUnitCount.toLocaleString()})
+                </button>
+              </div>
+            )}
+            <span className="bm-pill-tag is-warn">Honest Result: No Consistent Global Lift</span>
+          </div>
         </div>
+
+        {/* Exact 3-Atlas Common Support vs Full Atlas Comparison Panel */}
+        {p4CommonMeta && p4Comparison.length > 0 && (
+          <div className="bm-inline-callout bm-callout-slate" role="note" style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <strong>
+                Exact 3-Atlas Common Support ({p4CommonMeta.commonUnitCount.toLocaleString()} Identical Units:{' '}
+                {(p4CommonMeta.commonArmCounts.Approved ?? 0).toLocaleString()} Approved vs{' '}
+                {(p4CommonMeta.commonArmCounts.Efficacy_Futility ?? 0).toLocaleString()} Efficacy_Futility)
+              </strong>
+              <span className="bm-pill-tag is-blue">
+                3-Way Sign Check: {p4CommonMeta.signAgreement?.matchedModalityDecadeBranch?.summary || 'Mixed signs'}
+              </span>
+            </div>
+            <p style={{ margin: '0 0 8px', fontSize: 12.5 }}>
+              Restricting all three atlases to the exact intersection of <strong>{p4CommonMeta.commonUnitCount.toLocaleString()}</strong> evaluable <code>(molecule, target, HPO)</code> units eliminates sample-coverage differences (DH {p4CommonMeta.perAtlasEvaluableUnitCounts?.DescartesHuman?.toLocaleString()} · HCL {p4CommonMeta.perAtlasEvaluableUnitCounts?.HumanCellLandscape?.toLocaleString()} · CW {p4CommonMeta.perAtlasEvaluableUnitCounts?.CellWeaver_scBaseCount?.toLocaleString()}). Under identical units, <strong>HCL attenuates from +5.46 pp → +2.90 pp</strong> while <strong>CellWeaver remains −2.32 pp</strong>, confirming cross-atlas divergence is biological/structural rather than sample-selection drift.
+            </p>
+            <div className="bm-table-wrap" style={{ marginBottom: 0 }}>
+              <table className="bm-table">
+                <thead>
+                  <tr>
+                    <th>Atlas (3-Way Matched)</th>
+                    <th className="num">Full Atlas Δ (p)</th>
+                    <th className="num">Common Support Δ (p)</th>
+                    <th className="num">Shift (Common − Full)</th>
+                    <th className="num">MH OR (Full → Common)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {p4Comparison.map(row => (
+                    <tr key={row.atlasId}>
+                      <td><strong style={{ color: row.meta.color }}>{row.meta.shortLabel}</strong></td>
+                      <td className="num">
+                        <strong>{formatShift(row.fullDiff)}</strong>{' '}
+                        <span className="bm-control-note">({formatPClause(row.fullP, nPerms)})</span>
+                      </td>
+                      <td className="num">
+                        <strong>{formatShift(row.commonDiff)}</strong>{' '}
+                        <span className="bm-control-note">({formatPClause(row.commonP, nPerms)})</span>
+                      </td>
+                      <td className="num">{formatShift(row.attenuation)}</td>
+                      <td className="num">{formatOR(row.fullOr)} → <strong>{formatOR(row.commonOr)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* Pre-Match vs Post-Match SMD Balance Strip */}
         <div className="bm-mech-3col" style={{ marginBottom: 14 }}>
@@ -1650,8 +1739,8 @@ export default function MechanisticValidationTab({
         {/* Publication-Grade SVG Forest Plot (Raw vs 2-Way vs 3-Way across 3 Atlases) */}
         <MatchedOutcomesForestPlot
           rows={p4ForestRows}
-          ariaLabel="Pillar 4 forest plot comparing raw, 2-way matched, and 3-way matched Approved versus Efficacy Futility differences across three atlases"
-          axisTitle="Approved (Arm 1) − Efficacy_Futility (Arm 0) Specificity Difference (pp, 95% CI; filled dot 2-sided p < 0.05)"
+          ariaLabel={`Pillar 4 forest plot (${p4Scope === 'common' ? '3-atlas common support' : 'full atlas'}) comparing raw, 2-way matched, and 3-way matched Approved versus Efficacy Futility differences across three atlases`}
+          axisTitle={`${p4Scope === 'common' ? `Common Support (${p4CommonMeta?.commonUnitCount?.toLocaleString() ?? 4143} units) · ` : ''}Approved (Arm 1) − Efficacy_Futility (Arm 0) Specificity Difference (pp, 95% CI; filled dot 2-sided p < 0.05)`}
           nPerms={nPerms}
         />
 
@@ -1763,19 +1852,92 @@ export default function MechanisticValidationTab({
         {/* PART 5b: CT.gov Funnel & Stacked Rejection Ledger */}
         <CtgovFunnelAndLedgerSvg ledger={ctgovLedger} />
 
-        <div className="bm-inline-callout bm-callout-slate" role="note">
-          <strong>Pillar 5b Adjudication Accounting ({ctgovLedger.deduplicatedAdjudicatedUnits.toLocaleString()} Units):</strong>{' '}
-          Of {ctgovLedger.mappedSingleHpo.toLocaleString()} single-HPO primary outcomes ({ctgovLedger.trialsWithMappedSingleHpoAndAdjudicatedPValue.toLocaleString()} trials with adjudicated p-values), deduplicating to <code>(molecule, target, HPO)</code> yields{' '}
-          <strong>{ctgovLedger.deduplicatedAdjudicatedUnits.toLocaleString()}</strong> adjudicated units (explicitly excluding{' '}
-          <code>{ctgovLedger.excludedConflictingPosNullUnits.toLocaleString()}</code> units with conflicting positive/null trials and{' '}
-          <code>{ctgovLedger.excludedUnadjudicatedOnlyUnits.toLocaleString()}</code> unadjudicated-only units).{' '}
-          <strong>Raw <code>Primary_Positive</code> vs <code>Primary_Null</code> is null across all 3 atlases</strong> (<code>DH +1.39 pp, p=0.479</code>; <code>HCL −0.12 pp, p=0.954</code>; <code>CW +0.66 pp, p=0.479</code>), and 3-way matched estimates are mixed (<code>HCL +5.34 pp, p=0.029</code>; <code>DH +4.27 pp, p=0.084</code>; <code>CW −0.47 pp, p=0.664</code>).
-        </div>
+        {/* CT.gov v2 Directionality Audit Panel */}
+        {p5bAudit && (
+          <div className="bm-inline-callout bm-callout-slate" role="note">
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <strong>CT.gov v2 Directionality Audit (v1 → v2 Re-Adjudication of Primary Endpoints)</strong>
+              <span className="bm-pill-tag is-purple">
+                Strict Superiority Direction Required · Zero Ambiguous Arm-Role Promotion
+              </span>
+            </div>
+            <div className="bm-mech-p1-metrics" style={{ marginBottom: 10 }}>
+              <div>
+                <span>v1 Primary_Positive</span>
+                <strong>{p5bAudit.allPrimary.v1PrimaryPositiveTotal.toLocaleString()}</strong>
+                <small>All PRIMARY outcomes</small>
+              </div>
+              <div>
+                <span>v2 Verified Positive</span>
+                <strong className="is-pos">{p5bAudit.allPrimary.v2PrimaryPositive.toLocaleString()}</strong>
+                <small>Favors experimental arm (mapped: {p5bAudit.mappedSingleHpo.v2PrimaryPositive})</small>
+              </div>
+              <div>
+                <span>v2 Comparator Favored</span>
+                <strong className="bm-text-neg">{p5bAudit.allPrimary.v2PrimaryComparatorFavoredFromV1Pos.toLocaleString()}</strong>
+                <small>{p5bAudit.allPrimary.v2PrimaryComparatorFavoredTotal} total incl. {p5bAudit.allPrimary.v2ComparatorFavoredWithNullArm} w/ null arm</small>
+              </div>
+              <div>
+                <span>v2 Direction Unclear</span>
+                <strong>{p5bAudit.allPrimary.v2UnadjudicatedDirectionUnclearFromV1Pos.toLocaleString()}</strong>
+                <small>Unadjudicated (mapped: {p5bAudit.mappedSingleHpo.v2UnadjudicatedDirectionUnclearFromV1Pos})</small>
+              </div>
+            </div>
+            <p style={{ margin: '0 0 6px', fontSize: 12.5 }}>
+              <strong>Pillar 5b Adjudication Accounting ({ctgovLedger.deduplicatedAdjudicatedUnits.toLocaleString()} Units):</strong>{' '}
+              Of {ctgovLedger.mappedSingleHpo.toLocaleString()} single-HPO primary outcomes ({ctgovLedger.trialsWithMappedSingleHpoAndAdjudicatedPValue.toLocaleString()} trials with direction-verified p-values), deduplicating to <code>(molecule, target, HPO)</code> yields{' '}
+              <strong>{ctgovLedger.deduplicatedAdjudicatedUnits.toLocaleString()}</strong> adjudicated units (Arm 0 includes{' '}
+              <strong>{p5bAudit.arm0SubtypeCounts.Primary_Null ?? 0}</strong> <code>Primary_Null</code> +{' '}
+              <strong>{p5bAudit.comparatorFavoredUnits}</strong> comparator-favored units; explicitly excluding{' '}
+              <code>{ctgovLedger.excludedConflictingPosNullUnits.toLocaleString()}</code> conflicting pos/null,{' '}
+              <code>{ctgovLedger.excludedDirectionUnclearOnlyUnits.toLocaleString()}</code> direction-unclear-only, and{' '}
+              <code>{ctgovLedger.excludedUnadjudicatedOnlyUnits.toLocaleString()}</code> unadjudicated-only units).
+            </p>
+            {p5bAudit.topUnclearReasons.length > 0 && (
+              <div className="bm-control-note">
+                Top direction-unclear causes:{' '}
+                {p5bAudit.topUnclearReasons.slice(0, 4).map((r, idx) => (
+                  <span key={r.key}>
+                    {idx > 0 ? ' · ' : ''}
+                    <code>{r.label}</code> ({r.count.toLocaleString()})
+                  </span>
+                ))}.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Pillar 5b Full Atlas vs Exact 3-Atlas Common Support Toggle + Strip */}
+        {p5bCommonMeta && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+            <div className="bm-segmented" role="group" aria-label="Select Pillar 5b sample support">
+              <button
+                type="button"
+                className="bm-seg-btn"
+                aria-pressed={p5bScope === 'full'}
+                onClick={() => setP5bScope('full')}
+              >
+                Full Atlas ({ctgovLedger.deduplicatedAdjudicatedUnits} Units)
+              </button>
+              <button
+                type="button"
+                className="bm-seg-btn"
+                aria-pressed={p5bScope === 'common'}
+                onClick={() => setP5bScope('common')}
+              >
+                3-Atlas Common Support ({p5bCommonMeta.commonUnitCount} Units: {p5bCommonMeta.commonArmCounts.Primary_Positive} Pos / {p5bCommonMeta.commonArmCounts.Primary_Null} Non-Pos)
+              </button>
+            </div>
+            <span className="bm-pill-tag is-blue">
+              Common Support 3-Way: {p5bCommonMeta.signAgreement?.matchedModalityDecadeBranch?.summary || 'Mixed signs'} · 2-Way: {p5bCommonMeta.signAgreement?.matchedModalityDecade?.summary || '—'}
+            </span>
+          </div>
+        )}
 
         <MatchedOutcomesForestPlot
           rows={p5bForestRows}
-          ariaLabel="Pillar 5b ClinicalTrials.gov Primary Positive versus Primary Null raw and matched forest plot across three atlases"
-          axisTitle="CT.gov Primary_Positive (Arm 1) − Primary_Null (Arm 0) Specificity Difference (pp, 95% CI; filled dot 2-sided p < 0.05)"
+          ariaLabel={`Pillar 5b ClinicalTrials.gov (${p5bScope === 'common' ? '327-unit 3-atlas common support' : 'full atlas'}) Primary Positive versus Non-Positive raw and matched forest plot across three atlases`}
+          axisTitle={`${p5bScope === 'common' ? `Common Support (${p5bCommonMeta?.commonUnitCount ?? 327} units: ${p5bCommonMeta?.commonArmCounts?.Primary_Positive ?? 152} Pos vs ${p5bCommonMeta?.commonArmCounts?.Primary_Null ?? 175} Non-Pos) · ` : ''}CT.gov v2 Primary_Positive (Arm 1) − Non-Positive (Arm 0) Specificity Difference (pp, 95% CI)`}
           nPerms={nPerms}
         />
 

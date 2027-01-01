@@ -118,8 +118,12 @@ def classify(route, mechanism, facts, conflict=False):
     if mechanism == "toxic RNA" and route.id in {
             "antagonist", "proteasomal-degradation", "lysosomal-routing", "silence-replace"}:
         return "?"
-    if route.direction == "lower" and any(facts.get(k) is not True for k in needed
-                                          if k in {"reserve", "accessibleProtein", "toxicProtein"}):
+    if mechanism == "dosage gain" and route.id in {"mutant-selective", "silence-replace"}:
+        return "r" if all(facts.get(k) is True for k in needed) else "?"
+    gated = ({"accessibleProtein", "toxicProtein"}
+             if mechanism == "dosage gain" and route.id in {"rnase-h", "sirna"}
+             else {"reserve", "accessibleProtein", "toxicProtein"})
+    if route.direction == "lower" and any(facts.get(k) is not True for k in needed if k in gated):
         return "?"
     if "replaceableProtein" in needed and not facts.get("replaceableProtein"):
         return "?"

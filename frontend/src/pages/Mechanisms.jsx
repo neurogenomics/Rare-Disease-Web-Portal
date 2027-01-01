@@ -4,6 +4,7 @@ import {Link, useSearchParams} from 'react-router-dom';
 import {Layout} from 'antd';
 import CustomHeader from '../components/utilities/Header';
 import CustomFooter from '../components/utilities/Footer';
+import PrioritizeSubnav from '../components/prioritize/PrioritizeSubnav';
 import {downloadData} from '../lib/evidenceModel';
 import {readRelease, root as census} from '../lib/priorityCensus';
 import {groupRows,searchGroups,tiers} from '../lib/programmeGroups';
@@ -123,10 +124,17 @@ export default function Mechanisms() {
             }).catch(()=>{if(!signal.aborted) set(false);});
         return ()=>c.abort();
     },[]);
-    return <Layout><CustomHeader/><main className="pc-page">
-        <p><Link to="/prioritize/opportunities"><strong>UK DRI therapeutic shortlist →</strong></Link></p>
-        <Link to="/prioritize/census">Rare disease census</Link>
-        <h1>Mechanism groups</h1>
-        {data ? <Groups {...data}/> : data===false ? <p role="alert">No verified mechanism release for this census.</p> : <p>Checking release…</p>}
+    return <Layout className="pc-shell"><CustomHeader activePageKey="prioritize"/><main className="pc-page">
+        <PrioritizeSubnav />
+        <header className="pc-exec-header">
+            <div className="pc-exec-left">
+                <div className="pc-exec-title-row">
+                    <span className="pc-kicker">Allele &amp; Dosage Mechanisms</span>
+                    <h1>Mechanism Groups</h1>
+                </div>
+                <p>Scoped disease mechanisms, copy-dosage assertions, recurrent premature-stop series, and expert missense labels grouped without silent cross-mechanism pooling.</p>
+            </div>
+        </header>
+        {data ? <Groups {...data}/> : data===false ? <p role="alert" className="pc-callout-warn">No verified mechanism release for this census.</p> : <p>Checking release…</p>}
     </main><CustomFooter/></Layout>;
 }

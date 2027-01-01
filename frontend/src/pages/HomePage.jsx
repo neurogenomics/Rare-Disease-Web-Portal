@@ -261,6 +261,34 @@ export default function HomePage() {
                                     <ArrowForward style={{ fontSize: 15 }} />
                                 </Link>
                             </div>
+                            <button
+                                type="button"
+                                onClick={() => navigate("/prioritize")}
+                                className="group w-full mb-4 text-left cursor-pointer rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-violet-950/75 via-indigo-950/70 to-slate-900/80 hover:from-violet-900/80 hover:to-indigo-950/80 border border-violet-300/35 hover:border-violet-300/70 shadow-lg transition-all flex flex-col md:flex-row md:items-center justify-between gap-3"
+                            >
+                                <div className="flex items-start sm:items-center gap-3.5">
+                                    <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-gradient-to-br from-violet-500/40 to-indigo-500/30 border border-violet-300/40 text-violet-100 shrink-0 text-xl">
+                                        <MdBiotech />
+                                    </div>
+                                    <div>
+                                        <div className="flex flex-wrap items-center gap-2 mb-0.5">
+                                            <span className="font-semibold text-base sm:text-lg text-white">
+                                                Therapeutic Prioritisation Atlas
+                                            </span>
+                                            <span className="text-[10.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/25 border border-violet-300/35 text-violet-100">
+                                                16,583 Strata · 11 Actions · 14/14 Controls
+                                            </span>
+                                        </div>
+                                        <div className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                                            Compare competing therapeutic modalities side-by-side across 6 independent epistemic claims, inspect Unmet Need and upper-tail dosage hazards, and explore the VOI &amp; tech-unlock frontier.
+                                        </div>
+                                    </div>
+                                </div>
+                                <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-violet-200 group-hover:text-white shrink-0">
+                                    <span>Open Prioritisation Atlas</span>
+                                    <ArrowForward style={{ fontSize: 16 }} />
+                                </span>
+                            </button>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
                                 {searchOptions.map((item) => (
                                     <button

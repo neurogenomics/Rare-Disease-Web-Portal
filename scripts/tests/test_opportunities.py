@@ -2,7 +2,7 @@ import unittest
 
 from scripts.functional_evidence import annotation
 from scripts.functional_validation import by_scope, compatible, dn
-from scripts.myeloid_contrasts import contrast, brain_signal
+from scripts.myeloid_contrasts import contrast, brain_signal, peripheral_diagnostics, select_comparators
 from scripts.opportunities import decide, identify, next_review, screen
 
 
@@ -76,3 +76,31 @@ class Decision(unittest.TestCase):
         self.assertEqual(identify(p,["patient-microglia-product"]),"Microglial source plausible")
         self.assertEqual(identify(p,["cns-myeloid-rescue","systemic-change"]),"CNS myeloid evidence")
         self.assertEqual(identify(p,["peripheral-response","cns-unresolved"]),"Peripheral response only")
+
+    def test_peripheral_bias_diagnostics_and_brain_non_neural(self):
+        # Single outlier among 32 peripheral populations triggers peak>microglia while median stays low
+        periph = [0.002] * 31 + [0.09]
+        diag = peripheral_diagnostics(0.03, periph)
+        self.assertEqual(diag["peripheralTotalPopulations"], 32)
+        self.assertEqual(diag["peripheralExceedingCount"], 1)
+        self.assertAlmostEqual(diag["peripheralMedian"], 0.002)
+        empty = peripheral_diagnostics(0.03, [])
+        self.assertIsNone(empty["peripheralMedian"])
+        self.assertEqual(empty["peripheralExceedingCount"], 0)
+        self.assertEqual(empty["peripheralTotalPopulations"], 0)
+        meta = [
+            {"celltype_name": "Brain: Microglia", "studies": 10},
+            {"celltype_name": "Brain: CD14 monocyte", "studies": 5},
+            {"celltype_name": "Liver: Kupffer cell", "studies": 5},
+            {"celltype_name": "Brain: Capillary EC", "studies": 4},
+            {"celltype_name": "Brain: Astrocyte", "studies": 6},
+            {"celltype_name": "Brain: CD16 NK cell", "studies": 4},
+            {"celltype_name": "Brain: CFD+MGP+ fibroblast", "studies": 3},
+            {"celltype_name": "Brain: Rare lymphoid", "studies": 2},
+        ]
+        cols = select_comparators(meta)
+        self.assertEqual(cols["brain"], ["Brain: CD14 monocyte"])
+        self.assertEqual(cols["system"], ["Liver: Kupffer cell"])
+        self.assertEqual(cols["vascular"], ["Brain: Capillary EC"])
+        self.assertEqual(cols["neural"], ["Brain: Astrocyte"])
+        self.assertEqual(cols["brainNonNeural"], ["Brain: CD16 NK cell", "Brain: CFD+MGP+ fibroblast"])

@@ -91,7 +91,7 @@ def parse_term(term):
 
 def record():
     return dict(names={}, sources=set(), genes=defaultdict(list), hpo=[], inheritance=[],
-                course=[], excluded=[], prevalence=[], onset=[], links=[], rareSources=[])
+                orphaInheritance=[], course=[], excluded=[], prevalence=[], onset=[], links=[], rareSources=[])
 
 
 def ingest():
@@ -139,7 +139,7 @@ def ingest():
                                                    refs=a.findtext("SourceOfValidation")))
                     counts["orphaLinks"] += 1
             elif source == "history":
-                d["inheritance"].extend(n.text for n in node.findall(".//TypeOfInheritance/Name"))
+                d["orphaInheritance"].extend(n.text for n in node.findall(".//TypeOfInheritance/Name") if n.text)
                 d["onset"] = [n.text for n in node.findall(".//AverageAgeOfOnset/Name")]
             else:
                 for p in node.iter("Prevalence"):

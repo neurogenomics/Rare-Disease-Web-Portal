@@ -219,11 +219,13 @@ export function getExecutiveTakeaways(data) {
   const smdsBefore = p4Balance.map(b => b.smdBefore3Way).filter(v => v != null && Number.isFinite(Number(v)));
   const minSmd = smdsBefore.length ? Math.min(...smdsBefore) : null;
   const maxSmd = smdsBefore.length ? Math.max(...smdsBefore) : null;
+  const p4CommonN = data.pillar4MatchedOutcomes?.commonSupport?.commonUnitCount ?? null;
 
   // Pillar 5: CT.gov adjudicated units & raw null
   const ctgov = data.pillar5Endpoints?.ctgov;
   const p5a = data.pillar5Endpoints?.curatedMultiEndpoint;
   const adjUnits = ctgov?.deduplicatedAdjudicatedUnits ?? null;
+  const p5CommonN = ctgov?.commonSupport?.commonUnitCount ?? null;
   const dhRawP = ctgov?.atlases?.DescartesHuman?.rawUnmatched?.permPValueTwoSided ?? null;
   const cwRawP = ctgov?.atlases?.CellWeaver_scBaseCount?.rawUnmatched?.permPValueTwoSided ?? null;
   const minRawP = [dhRawP, cwRawP].filter(v => v != null).length
@@ -274,15 +276,17 @@ export function getExecutiveTakeaways(data) {
       headline: minSmd != null && maxSmd != null
         ? `SMD ${minSmd.toFixed(2)}–${maxSmd.toFixed(2)} → 0.000`
         : '—',
-      detail: '3-way matching removes confounding completely; Approved vs Efficacy_Futility diverges across atlases (DH NS, HCL +, CW −).',
+      detail: p4CommonN != null
+        ? `3-way matching removes confounding; on ${p4CommonN.toLocaleString()}-unit common support HCL attenuates (+2.90 pp) while CW stays −2.32 pp.`
+        : '3-way matching removes confounding completely; Approved vs Efficacy_Futility diverges across atlases (DH NS, HCL +, CW −).',
     },
     {
       id: 'pillar-5',
-      pillar: 'Pillar 5 · CT.gov & Curated',
+      pillar: 'Pillar 5 · CT.gov v2 & Curated',
       verdict: 'Raw Null',
       tone: 'is-neutral',
-      headline: adjUnits != null ? `${adjUnits.toLocaleString()} CT.gov Units` : '—',
-      detail: `Primary_Positive vs Primary_Null is raw-null${minRawP != null ? ` (p ≥ ${minRawP.toFixed(2)})` : ''}; curated benefit vs null/harm underpowered (n=${dhBenNullN ?? '—'}).`,
+      headline: adjUnits != null ? `${adjUnits.toLocaleString()} CT.gov v2 Units` : '—',
+      detail: `Direction-verified v2 Primary_Positive vs Non-Positive is raw-null${minRawP != null ? ` (p ≥ ${minRawP.toFixed(2)})` : ''}${p5CommonN != null ? `; ${p5CommonN}-unit common support` : ''}; curated n=${dhBenNullN ?? '—'}.`,
     },
   ];
 }
@@ -541,20 +545,36 @@ export function getPillar3MatrixCells(data, metricKey = 'deltaHub') {
 /* =========================================================================
  * Pillar 4: Modality-, Decade-, and Branch-Matched Approved vs Futility
  * ========================================================================= */
-export function getPillar4ForestRows(data) {
-  const atlasesObj = data?.pillar4MatchedOutcomes?.atlases || {};
+export function getPillar4CommonSupportMeta(data) {
+  const cs = data?.pillar4MatchedOutcomes?.commonSupport;
+  if (!cs) return null;
+  return {
+    definition: cs.definition || '',
+    commonUnitCount: cs.commonUnitCount ?? 0,
+    commonArmCounts: cs.commonArmCounts || {},
+    perAtlasEvaluableUnitCounts: cs.perAtlasEvaluableUnitCounts || {},
+    commonUnitKeysSha256: cs.commonUnitKeysSha256 || null,
+    signAgreement: cs.signAgreement || {},
+  };
+}
+
+export function getPillar4ForestRows(data, { commonSupport = false } = {}) {
+  const atlasesObj = commonSupport
+    ? (data?.pillar4MatchedOutcomes?.commonSupport?.atlases || {})
+    : (data?.pillar4MatchedOutcomes?.atlases || {});
+  const prefix = commonSupport ? 'cs:' : '';
   const rows = [];
   for (const atlasId of MECHANISTIC_ATLAS_ORDER) {
     const block = atlasesObj[atlasId];
     if (!block) continue;
     const meta = MECHANISTIC_ATLAS_META[atlasId];
     const raw = block.rawUnmatched;
-    const m2 = block.matchedModalityDecadeSensitivity;
+    const m2 = block.matchedModalityDecadeSensitivity || block.matchedModalityDecade;
     const m3 = block.matchedModalityDecadeBranch;
 
     if (raw) {
       rows.push({
-        id: `${atlasId}:raw`,
+        id: `${prefix}${atlasId}:raw`,
         atlasId,
         atlasLabel: meta.compactLabel,
         atlasCode: meta.code,
@@ -578,7 +598,7 @@ export function getPillar4ForestRows(data) {
     }
     if (m2) {
       rows.push({
-        id: `${atlasId}:matched2`,
+        id: `${prefix}${atlasId}:matched2`,
         atlasId,
         atlasLabel: meta.compactLabel,
         atlasCode: meta.code,
@@ -602,7 +622,7 @@ export function getPillar4ForestRows(data) {
     }
     if (m3) {
       rows.push({
-        id: `${atlasId}:matched3`,
+        id: `${prefix}${atlasId}:matched3`,
         atlasId,
         atlasLabel: meta.compactLabel,
         atlasCode: meta.code,
@@ -626,6 +646,35 @@ export function getPillar4ForestRows(data) {
     }
   }
   return rows;
+}
+
+export function getPillar4FullVsCommonComparison(data) {
+  const fullAtlases = data?.pillar4MatchedOutcomes?.atlases || {};
+  const cs = data?.pillar4MatchedOutcomes?.commonSupport;
+  const csAtlases = cs?.atlases || {};
+  return MECHANISTIC_ATLAS_ORDER
+    .filter(id => fullAtlases[id] && csAtlases[id])
+    .map(id => {
+      const f3 = fullAtlases[id].matchedModalityDecadeBranch || {};
+      const c3 = csAtlases[id].matchedModalityDecadeBranch || {};
+      return {
+        atlasId: id,
+        meta: MECHANISTIC_ATLAS_META[id],
+        fullUnits: cs?.perAtlasEvaluableUnitCounts?.[id] ?? null,
+        commonUnits: cs?.commonUnitCount ?? null,
+        fullDiff: f3.ivwMeanDiff ?? null,
+        fullCi95: f3.ivwMeanDiffCi95 || null,
+        fullP: f3.permPValueTwoSided ?? null,
+        fullOr: f3.mhTopDecileOR ?? null,
+        commonDiff: c3.ivwMeanDiff ?? null,
+        commonCi95: c3.ivwMeanDiffCi95 || null,
+        commonP: c3.permPValueTwoSided ?? null,
+        commonOr: c3.mhTopDecileOR ?? null,
+        attenuation: (f3.ivwMeanDiff != null && c3.ivwMeanDiff != null)
+          ? c3.ivwMeanDiff - f3.ivwMeanDiff
+          : null,
+      };
+    });
 }
 
 export function getPillar4BalanceSummary(data) {
@@ -686,13 +735,75 @@ export function validateCtgovFunnelLedger(ctgov) {
     deduplicatedAdjudicatedUnits: Number(ctgov?.deduplicatedAdjudicatedUnits ?? 0),
     excludedConflictingPosNullUnits: Number(ctgov?.excludedConflictingPosNullUnits ?? 0),
     excludedUnadjudicatedOnlyUnits: Number(ctgov?.excludedUnadjudicatedOnlyUnits ?? 0),
+    excludedDirectionUnclearOnlyUnits: Number(ctgov?.excludedDirectionUnclearOnlyUnits ?? 0),
+    comparatorFavoredUnits: Number(ctgov?.comparatorFavoredUnits ?? 0),
     trialsWithMappedSingleHpoAndAdjudicatedPValue: Number(funnel.trialsWithMappedSingleHpoAndAdjudicatedPValue ?? 0),
     segments,
   };
 }
 
-export function getPillar5bForestRows(data) {
-  const atlasesObj = data?.pillar5Endpoints?.ctgov?.atlases || {};
+export function getPillar5bDirectionalityAudit(data) {
+  const ctgov = data?.pillar5Endpoints?.ctgov;
+  if (!ctgov) return null;
+  const funnel = ctgov.funnel || {};
+  const trans = funnel.v1ToV2DirectionalityTransition || {};
+  const allP = trans.allPrimaryOutcomes || {};
+  const mappedP = trans.mappedSingleHpoPrimaryOutcomes || {};
+  const primaryAdj = funnel.primaryOutcomeAdjudication || {};
+  const reasons = funnel.primaryAdjudicationReasons || {};
+  const topUnclearReasons = Object.entries(allP.directionUnclearTopReasons || {})
+    .map(([key, count]) => ({
+      key,
+      label: key.replace(/^direction_unclear:/, '').replace(/_/g, ' '),
+      count: Number(count),
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    armDefinition: ctgov.armDefinition || {},
+    allPrimary: {
+      v1PrimaryPositiveTotal: Number(allP.v1PrimaryPositiveTotal ?? 0),
+      v2PrimaryPositive: Number(allP.v2PrimaryPositive ?? 0),
+      v2PrimaryComparatorFavoredFromV1Pos: Number(allP.v2PrimaryComparatorFavored ?? 0),
+      v2PrimaryComparatorFavoredTotal: Number(primaryAdj.Primary_Comparator_Favored ?? 0),
+      v2ComparatorFavoredWithNullArm: Number(reasons.comparator_favored_with_null_arm ?? 0),
+      v2UnadjudicatedDirectionUnclearFromV1Pos: Number(allP.v2UnadjudicatedDirectionUnclear ?? 0),
+      v2UnadjudicatedDirectionUnclearTotal: Number(primaryAdj.Unadjudicated_Direction_Unclear ?? 0),
+      v2PrimaryNullTotal: Number(primaryAdj.Primary_Null ?? 0),
+    },
+    mappedSingleHpo: {
+      v1PrimaryPositiveTotal: Number(mappedP.v1PrimaryPositiveTotal ?? 0),
+      v2PrimaryPositive: Number(mappedP.v2PrimaryPositive ?? 0),
+      v2PrimaryComparatorFavoredFromV1Pos: Number(mappedP.v2PrimaryComparatorFavored ?? 0),
+      v2PrimaryComparatorFavoredTotal: Number(funnel.mappedSingleHpoOutcomeAdjudication?.Primary_Comparator_Favored ?? 0),
+      v2UnadjudicatedDirectionUnclearFromV1Pos: Number(mappedP.v2UnadjudicatedDirectionUnclear ?? 0),
+      v2UnadjudicatedDirectionUnclearTotal: Number(funnel.mappedSingleHpoOutcomeAdjudication?.Unadjudicated_Direction_Unclear ?? 0),
+    },
+    arm0SubtypeCounts: ctgov.arm0SubtypeCounts || {},
+    comparatorFavoredUnits: Number(ctgov.comparatorFavoredUnits ?? 0),
+    excludedDirectionUnclearOnlyUnits: Number(ctgov.excludedDirectionUnclearOnlyUnits ?? 0),
+    topUnclearReasons,
+  };
+}
+
+export function getPillar5bCommonSupportMeta(data) {
+  const cs = data?.pillar5Endpoints?.ctgov?.commonSupport;
+  if (!cs) return null;
+  return {
+    definition: cs.definition || '',
+    commonUnitCount: cs.commonUnitCount ?? 0,
+    commonArmCounts: cs.commonArmCounts || {},
+    perAtlasEvaluableUnitCounts: cs.perAtlasEvaluableUnitCounts || {},
+    commonUnitKeysSha256: cs.commonUnitKeysSha256 || null,
+    signAgreement: cs.signAgreement || {},
+  };
+}
+
+export function getPillar5bForestRows(data, { commonSupport = false } = {}) {
+  const atlasesObj = commonSupport
+    ? (data?.pillar5Endpoints?.ctgov?.commonSupport?.atlases || {})
+    : (data?.pillar5Endpoints?.ctgov?.atlases || {});
+  const prefix = commonSupport ? 'cs:' : '';
   const rows = [];
   for (const atlasId of MECHANISTIC_ATLAS_ORDER) {
     const block = atlasesObj[atlasId];
@@ -704,7 +815,7 @@ export function getPillar5bForestRows(data) {
 
     if (raw) {
       rows.push({
-        id: `${atlasId}:ctgov-raw`,
+        id: `${prefix}${atlasId}:ctgov-raw`,
         atlasId,
         atlasCode: meta.code,
         tier: 'raw',
@@ -724,7 +835,7 @@ export function getPillar5bForestRows(data) {
     }
     if (m2) {
       rows.push({
-        id: `${atlasId}:ctgov-matched2`,
+        id: `${prefix}${atlasId}:ctgov-matched2`,
         atlasId,
         atlasCode: meta.code,
         tier: 'matched2',
@@ -744,7 +855,7 @@ export function getPillar5bForestRows(data) {
     }
     if (m3) {
       rows.push({
-        id: `${atlasId}:ctgov-matched3`,
+        id: `${prefix}${atlasId}:ctgov-matched3`,
         atlasId,
         atlasCode: meta.code,
         tier: 'matched3',

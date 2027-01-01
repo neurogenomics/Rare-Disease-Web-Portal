@@ -80,6 +80,38 @@ def stop_exon(blocks, pos, cdna):
     return None
 
 
+def classify_truncating_nmd_context(blocks, pos, cdna, kind="prematureStop"):
+    """Classify NMD vs persistent truncation context for premature stops and frameshifts."""
+    if kind not in ("prematureStop", "frameshift"):
+        return {"status": "unknown", "exon": None, "reason": "unsupported_variant_kind"}
+    if not blocks or pos is None or len({b[2] for b in blocks}) != 1:
+        return {"status": "unknown", "exon": None, "reason": "missing_or_inconsistent_exon_blocks"}
+    neg = blocks[0][2] == "-"
+    ordered = sorted(set(blocks), reverse=neg)
+    hit = next(((i, a, b) for i, (a, b, _) in enumerate(ordered) if a <= pos <= b), None)
+    if hit is None:
+        return {"status": "unknown", "exon": None, "reason": "position_outside_exons"}
+    i, a, b = hit
+    exon_num = i + 1
+    exon_len = b - a + 1
+    if len(ordered) == 1:
+        return {"status": "nmd_escape_persistent_truncation", "exon": 1, "reason": "single_exon_gene"}
+    if i == len(ordered) - 1:
+        return {"status": "nmd_escape_persistent_truncation", "exon": exon_num, "reason": "last_exon"}
+    if cdna is not None and cdna <= 150:
+        return {"status": "nmd_escape_persistent_truncation", "exon": exon_num, "reason": "start_proximal_cdna_le_150"}
+    remaining = (pos - a if neg else b - pos) + sum(y - x + 1 for x, y, _ in ordered[i + 1:-1])
+    margin = 2 if kind == "prematureStop" else 0
+    if remaining - margin <= 55:
+        return {"status": "nmd_escape_persistent_truncation", "exon": exon_num, "reason": "within_55nt_of_final_junction"}
+    if exon_len > 407:
+        return {"status": "nmd_escape_persistent_truncation", "exon": exon_num, "reason": "long_exon_gt_407bp"}
+    if cdna is None:
+        return {"status": "unknown", "exon": exon_num, "reason": "missing_cdna_position"}
+    reason = "internal_stop_nmd_eligible" if kind == "prematureStop" else "internal_frameshift_nmd_eligible"
+    return {"status": "nmd_predicted", "exon": exon_num, "reason": reason}
+
+
 def slots(raw):
     result = {}
     for segment in raw.split("|"):

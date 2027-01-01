@@ -2210,6 +2210,151 @@ def extract_unit_decades_from_ot(
     return unit_temporal, canon_drug_type
 
 
+def build_common_support_summary(
+    rows_by_atlas: dict[str, list[dict[str, Any]]],
+    *,
+    arm1_val: str,
+    arm0_val: str,
+    seed_perm: int,
+    seed_boot: int,
+    n_perms: int = 1000,
+) -> dict[str, Any]:
+    """Evaluate raw, 2-way matched, and 3-way matched contrasts on the exact 3-atlas intersection
+    of evaluable non-circular (moleculeId, targetGene, hpoId) units."""
+    indexed_by_atlas: dict[str, dict[tuple[str, str, str], dict[str, Any]]] = {}
+    for atlas in ATLASES:
+        by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for r in rows_by_atlas.get(atlas, []):
+            key = (str(r["moleculeId"]), str(r["targetGene"]).upper(), str(r["hpoId"]))
+            by_key[key] = r
+        indexed_by_atlas[atlas] = by_key
+
+    key_sets = [set(indexed_by_atlas[a].keys()) for a in ATLASES]
+    common_keys = sorted(set.intersection(*key_sets)) if key_sets else []
+
+    common_keys_digest = hashlib.sha256(
+        json.dumps([list(k) for k in common_keys], separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+    first_atlas_rows = [indexed_by_atlas[ATLASES[0]][k] for k in common_keys]
+    common_arm_counts = dict(Counter(r["arm"] for r in first_atlas_rows))
+
+    atlases_out: dict[str, Any] = {}
+    for atlas in ATLASES:
+        common_rows = [indexed_by_atlas[atlas][k] for k in common_keys]
+        raw_res = compute_raw_arm_contrast(
+            common_rows,
+            arm_field="arm",
+            arm1_val=arm1_val,
+            arm0_val=arm0_val,
+            n_perms=n_perms,
+            seed_perm=seed_perm,
+            seed_boot=seed_boot,
+        )
+        matched_2way = compute_exact_matched_contrast(
+            common_rows,
+            strata_keys=("drugType", "decade"),
+            arm_field="arm",
+            arm1_val=arm1_val,
+            arm0_val=arm0_val,
+            n_perms=n_perms,
+            seed_perm=seed_perm + 1,
+            seed_boot=seed_boot + 1,
+        )
+        matched_3way = compute_exact_matched_contrast(
+            common_rows,
+            strata_keys=("drugType", "decade", "hpoBranch"),
+            arm_field="arm",
+            arm1_val=arm1_val,
+            arm0_val=arm0_val,
+            n_perms=n_perms,
+            seed_perm=seed_perm + 2,
+            seed_boot=seed_boot + 2,
+        )
+        atlases_out[atlas] = {
+            "commonUnitCount": len(common_rows),
+            "rawUnmatched": raw_res,
+            "matchedModalityDecade": matched_2way,
+            "matchedModalityDecadeBranch": matched_3way,
+        }
+
+    def _summarize_signs(tier_key: str, est_key: str) -> dict[str, Any]:
+        ests: dict[str, float | None] = {}
+        signs: dict[str, str] = {}
+        pos_atlases: list[str] = []
+        neg_atlases: list[str] = []
+        zero_atlases: list[str] = []
+        na_atlases: list[str] = []
+        short = {
+            "DescartesHuman": "DH",
+            "HumanCellLandscape": "HCL",
+            "CellWeaver_scBaseCount": "CW",
+        }
+        for atlas in ATLASES:
+            val = (atlases_out[atlas].get(tier_key) or {}).get(est_key)
+            ests[atlas] = val
+            if val is None:
+                signs[atlas] = "na"
+                na_atlases.append(short.get(atlas, atlas))
+            elif val > 0:
+                signs[atlas] = "positive"
+                pos_atlases.append(short.get(atlas, atlas))
+            elif val < 0:
+                signs[atlas] = "negative"
+                neg_atlases.append(short.get(atlas, atlas))
+            else:
+                signs[atlas] = "zero"
+                zero_atlases.append(short.get(atlas, atlas))
+
+        all_three_agree = len(pos_atlases) == 3 or len(neg_atlases) == 3
+        if len(pos_atlases) == 3:
+            summary = "All 3 atlases positive (DH, HCL, CW)"
+        elif len(neg_atlases) == 3:
+            summary = "All 3 atlases negative (DH, HCL, CW)"
+        elif len(na_atlases) == 3:
+            summary = "Not evaluable across atlases"
+        else:
+            parts = []
+            if pos_atlases:
+                parts.append(f"{len(pos_atlases)} positive ({', '.join(pos_atlases)})")
+            if neg_atlases:
+                parts.append(f"{len(neg_atlases)} negative ({', '.join(neg_atlases)})")
+            if zero_atlases:
+                parts.append(f"{len(zero_atlases)} zero ({', '.join(zero_atlases)})")
+            if na_atlases:
+                parts.append(f"{len(na_atlases)} unavailable ({', '.join(na_atlases)})")
+            summary = "Mixed signs: " + " vs ".join(parts)
+
+        return {
+            "estimatesByAtlas": ests,
+            "signsByAtlas": signs,
+            "allThreeAgree": all_three_agree,
+            "positiveCount": len(pos_atlases),
+            "negativeCount": len(neg_atlases),
+            "zeroCount": len(zero_atlases),
+            "missingCount": len(na_atlases),
+            "summary": summary,
+        }
+
+    return {
+        "definition": (
+            "Exact intersection of non-circular (moleculeId, targetGene, hpoId) units "
+            "evaluable across all 3 atlases (DescartesHuman, HumanCellLandscape, CellWeaver_scBaseCount)."
+        ),
+        "atlasesIncluded": list(ATLASES),
+        "perAtlasEvaluableUnitCounts": {a: len(indexed_by_atlas[a]) for a in ATLASES},
+        "commonUnitCount": len(common_keys),
+        "commonArmCounts": common_arm_counts,
+        "commonUnitKeysSha256": common_keys_digest,
+        "atlases": atlases_out,
+        "signAgreement": {
+            "rawUnmatched": _summarize_signs("rawUnmatched", "meanDiff"),
+            "matchedModalityDecade": _summarize_signs("matchedModalityDecade", "ivwMeanDiff"),
+            "matchedModalityDecadeBranch": _summarize_signs("matchedModalityDecadeBranch", "ivwMeanDiff"),
+        },
+    }
+
+
 def run_pillar4_matched_outcomes(
     tier_b_direct_units: list[dict[str, Any]],
     unit_temporal: dict[tuple[str, str, str], dict[str, Any]],
@@ -2222,6 +2367,7 @@ def run_pillar4_matched_outcomes(
     from scripts.build_therapy_benchmark import build_status_blind_predictor, strip_outcomes
 
     atlases_out: dict[str, Any] = {}
+    eligible_by_atlas: dict[str, list[dict[str, Any]]] = {}
     for atlas in ATLASES:
         print(f"  [Pillar 4] Running Modality/Decade/Branch Matching on {atlas}...", flush=True)
         adata = atlas_data_map[atlas]
@@ -2253,6 +2399,8 @@ def run_pillar4_matched_outcomes(
                 "meanSpecificityPct": p["meanSpecificityPct"],
                 "topCellTopDecile": bool(p["topCellTopDecile"]),
             })
+
+        eligible_by_atlas[atlas] = eligible_rows
 
         cov_dist = {
             "byArm": dict(Counter(r["arm"] for r in eligible_rows)),
@@ -2296,6 +2444,16 @@ def run_pillar4_matched_outcomes(
             "matchedModalityDecadeSensitivity": matched_2way,
         }
 
+    print("  [Pillar 4] Computing 3-atlas common-support intersection...", flush=True)
+    common_support = build_common_support_summary(
+        eligible_by_atlas,
+        arm1_val="Approved",
+        arm0_val="Efficacy_Futility",
+        seed_perm=SEEDS["p4_perm"] + 100,
+        seed_boot=SEEDS["p4_boot"] + 100,
+        n_perms=n_perms,
+    )
+
     return {
         "cohort": "tier_b_direct_non_circular",
         "armDefinition": {
@@ -2303,6 +2461,7 @@ def run_pillar4_matched_outcomes(
             "arm0": "stopReasonCategory == 'Efficacy_Futility' and regulatoryStatus != 'Approved'",
         },
         "atlases": atlases_out,
+        "commonSupport": common_support,
     }
 
 
@@ -2592,7 +2751,9 @@ def evaluate_ctgov_endpoints(
                 })
 
     # Deduplicate strictly to (moleculeId, targetGene, hpoId) with precedence:
-    # keep explicit accounting of conflicts (both Primary_Positive and Primary_Null on same unit)
+    # - Primary_Positive vs non-positive (Primary_Null or Primary_Comparator_Favored)
+    # - Conflicting units (both Primary_Positive and non-positive) are explicitly excluded
+    # - Unadjudicated_Direction_Unclear and Unadjudicated_No_PValue NEVER enter Primary_Positive
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     for r in raw_units:
         grouped[(r["moleculeId"], r["targetGene"], r["hpoId"])].append(r)
@@ -2600,19 +2761,39 @@ def evaluate_ctgov_endpoints(
     dedup_units: list[dict[str, Any]] = []
     conflicting_units = 0
     unadjudicated_only_units = 0
+    excluded_direction_unclear_only_units = 0
+    comparator_favored_units = 0
+    arm0_subtype_counts: Counter[str] = Counter()
+
     for (mol, tgt, h_id), grp in sorted(grouped.items()):
         outs = {g["primaryEndpointOutcome"] for g in grp}
         has_pos = "Primary_Positive" in outs
+        has_comp = "Primary_Comparator_Favored" in outs
         has_null = "Primary_Null" in outs
-        if has_pos and has_null:
+        has_dir_unclear = "Unadjudicated_Direction_Unclear" in outs
+        has_non_pos = has_null or has_comp
+
+        if has_pos and has_non_pos:
             conflicting_units += 1
             continue
         if has_pos:
             arm = "Primary_Positive"
-        elif has_null:
+            arm0_subtype = None
+        elif has_non_pos:
             arm = "Primary_Null"
+            if has_comp and has_null:
+                arm0_subtype = "Primary_Null_And_Comparator_Favored"
+                comparator_favored_units += 1
+            elif has_comp:
+                arm0_subtype = "Primary_Comparator_Favored"
+                comparator_favored_units += 1
+            else:
+                arm0_subtype = "Primary_Null"
+            arm0_subtype_counts[arm0_subtype] += 1
         else:
             unadjudicated_only_units += 1
+            if has_dir_unclear:
+                excluded_direction_unclear_only_units += 1
             continue
         decs = sorted({g["decade"] for g in grp if g["decade"] != "unknown"})
         dedup_units.append({
@@ -2622,10 +2803,12 @@ def evaluate_ctgov_endpoints(
             "drugType": grp[0]["drugType"],
             "decade": decs[0] if decs else "unknown",
             "arm": arm,
+            "arm0Subtype": arm0_subtype,
             "nctCount": len({g["nctId"] for g in grp if g["nctId"]}),
         })
 
     atlases_out: dict[str, Any] = {}
+    eval_by_atlas: dict[str, list[dict[str, Any]]] = {}
     for atlas in ATLASES:
         adata = atlas_data_map[atlas]
         preds = build_status_blind_predictor(strip_outcomes(dedup_units), adata, p2g_map, hpo_clinical)
@@ -2640,6 +2823,8 @@ def evaluate_ctgov_endpoints(
                     "meanSpecificityPct": p["meanSpecificityPct"],
                     "topCellTopDecile": bool(p["topCellTopDecile"]),
                 })
+
+        eval_by_atlas[atlas] = eval_noncirc
 
         raw_res = compute_raw_arm_contrast(
             eval_noncirc,
@@ -2673,20 +2858,41 @@ def evaluate_ctgov_endpoints(
         atlases_out[atlas] = {
             "circularityCounts": dict(circ_counts),
             "evaluatedNonCircularUnits": len(eval_noncirc),
+            "evaluatedComparatorFavoredUnits": sum(
+                1 for r in eval_noncirc
+                if r.get("arm0Subtype") in ("Primary_Comparator_Favored", "Primary_Null_And_Comparator_Favored")
+            ),
             "rawUnmatched": raw_res,
             "matchedModalityDecade": matched_2way,
             "matchedModalityDecadeBranch": matched_3way,
         }
 
+    common_support = build_common_support_summary(
+        eval_by_atlas,
+        arm1_val="Primary_Positive",
+        arm0_val="Primary_Null",
+        seed_perm=SEEDS["p5_perm"] + 100,
+        seed_boot=SEEDS["p5_boot"] + 100,
+        n_perms=n_perms,
+    )
+
     return {
         "status": "evaluated",
+        "armDefinition": {
+            "arm1": "Primary_Positive (superiority p < 0.05 unambiguously favoring experimental arm)",
+            "arm0": "Primary_Null or Primary_Comparator_Favored (non-positive; comparator-favored tracked separately)",
+        },
         "funnel": ctgov_payload.get("funnel"),
         "rejectionLedger": ctgov_payload.get("rejectionLedger"),
         "mappedPrimaryOutcomeCounts": dict(outcome_counts_mapped),
         "deduplicatedAdjudicatedUnits": len(dedup_units),
+        "comparatorFavoredUnits": comparator_favored_units,
+        "arm0SubtypeCounts": dict(arm0_subtype_counts),
         "excludedConflictingPosNullUnits": conflicting_units,
         "excludedUnadjudicatedOnlyUnits": unadjudicated_only_units,
+        "excludedDirectionUnclearOnlyUnits": excluded_direction_unclear_only_units,
         "atlases": atlases_out,
+        "commonSupport": common_support,
     }
 
 
